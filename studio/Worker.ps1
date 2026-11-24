@@ -29,15 +29,12 @@ try{
   }
   $avatarChildren=@($avatarChildren|Where-Object {-not $_.HasExited})
   foreach($project in Get-LFProjects $root){try{Start-LFAvatarBatch $root $project.id}catch{[Console]::Error.WriteLine('Avatar authorization exception for project '+$project.id+': '+$_.Exception.Message)}}
-  for($slot=$avatarChildren.Count;$slot -lt 3;$slot++){
-   $next=@(Get-LFAvatarTasks $root $Instance 1)|Select-Object -First 1
-   if(-not $next){break}
+  $avatarChildren=@(Invoke-LFAvatarWorkerFill $root $Instance $avatarChildren {
+   param($next)
    $args='-NoProfile -ExecutionPolicy Bypass -File "'+(Join-Path $PSScriptRoot 'Invoke-AvatarStep.ps1')+'" -RuntimeRoot "'+$root+'" -Id '+$next.id+' -Job '+$next.job
    $log=Join-Path (Get-LFProjectPath $root $next.id) ('a/'+$next.job+'/run-'+[guid]::NewGuid().ToString('N').Substring(0,8))
-   $av=Start-Process (Join-Path $PSHOME 'powershell.exe') -PassThru -RedirectStandardOutput ($log+'.log') -RedirectStandardError ($log+'.err') -ArgumentList $args
-   Invoke-LFNarrationLock $root $next.id {param($dir) $j=Read-LFAvatarJob $dir $next.job;if($j.lease){$j.lease.pid=$av.Id;$j.lease.started=$av.StartTime.ToUniversalTime().Ticks.ToString();Save-LFAvatarJob $dir $j}}
-   $avatarChildren+=,$av
-  }
+   Start-Process (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -PassThru -RedirectStandardOutput ($log+'.log') -RedirectStandardError ($log+'.err') -ArgumentList $args
+  })
   if($child -and $child.HasExited){
    if($task -and $task.ContainsKey('attempt')){
     Invoke-LFNarrationLock $root $task.id {param($dir)
@@ -69,7 +66,7 @@ try{
     }
    }
   }
-  Write-LFJson $heartbeat @{instance=$Instance;pid=$PID;stage=if($child -or $assemblyChild -or $avatarChildren.Count){'working'}else{'idle'};milestone='E';provider_actions_enabled=$true;utc=[DateTime]::UtcNow.ToString('o')}
+  Write-LFJson $heartbeat @{instance=$Instance;pid=$PID;stage=if($child -or $assemblyChild -or $avatarChildren.Count){'working'}else{'idle'};milestone='E';max_concurrent_videos=(Get-LFAvatarConcurrency $root);avatar_executors=$avatarChildren.Count;provider_actions_enabled=$true;utc=[DateTime]::UtcNow.ToString('o')}
   Start-Sleep -Milliseconds 500
  }
 }finally{

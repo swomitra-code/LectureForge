@@ -1,5 +1,7 @@
 ﻿param([Parameter(Mandatory=$true)][string]$RuntimeRoot,[int]$Port=8770,[Parameter(Mandatory=$true)][string]$Instance,[int]$WorkerPid)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'RuntimeVersion.ps1')
+$backendRevision=Get-LFStudioRevision
 Import-Module (Join-Path $PSScriptRoot 'Production.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Narration.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Authorization.psm1') -Force
@@ -84,7 +86,7 @@ try{
    if($method -eq 'GET' -and $path -eq '/api/health'){
     $beatFile=Join-Path $root "$Instance.worker.json"
     $beat=if(Test-Path $beatFile){Read-WorkerHeartbeat $beatFile}else{[pscustomobject]@{stage='starting';utc=[DateTime]::UtcNow.ToString('o')}}
-    Reply $stream 200 @{instance=$Instance;ready=($beat.stage -in @('idle','working') -and ([DateTime]::UtcNow-[DateTimeOffset]::Parse($beat.utc).UtcDateTime).TotalSeconds -lt 5);worker=$beat.stage;milestone='E';api_version=2}
+    Reply $stream 200 @{instance=$Instance;ready=($beat.stage -in @('idle','working') -and ([DateTime]::UtcNow-[DateTimeOffset]::Parse($beat.utc).UtcDateTime).TotalSeconds -lt 5);worker=$beat.stage;milestone='E';api_version=2;backend_revision=$backendRevision}
    }elseif($method -eq 'GET' -and $path -eq '/api/bootstrap'){
     Reply $stream 200 @{token=$token;root=(Join-Path $root 'Projects');presets=@(Get-LFPreset);projects=@(Get-LFProjects $root);milestone='E';api_version=2}
    }elseif($method -eq 'GET' -and $path -eq '/api/project'){
@@ -125,6 +127,16 @@ try{
     $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
     Repair-LFAvatarJob $root $query['id'] $data.job $data.action $data.video_id
     Reply $stream 200 @{saved=$true}
+   }elseif($method -eq 'GET' -and $path -eq '/api/avatar-resume-authorization'){
+    Reply $stream 200 (Get-LFAvatarResumeSummary $root $query['id'] $query['job'])
+   }elseif($method -eq 'POST' -and $path -eq '/api/avatar-resume-authorization'){
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    Reply $stream 200 (Confirm-LFAvatarResumeAuthorization $root $query['id'] $data.job ($data.confirm -eq $true) $data.expected)
+   }elseif($method -eq 'GET' -and $path -eq '/api/avatar-reauthorize'){
+    Reply $stream 200 (Get-LFAvatarResolutionSummary $root $query['id'] $query['job'] 'stale')
+   }elseif($method -eq 'POST' -and $path -eq '/api/avatar-reauthorize'){
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    Reply $stream 200 (Confirm-LFAvatarResolution $root $query['id'] $data.job ($data.confirm -eq $true) $data.expected 'stale')
    }elseif($method -eq 'GET' -and $path -eq '/api/avatar-replacement'){
     Reply $stream 200 (Get-LFAvatarReplacementSummary $root $query['id'] $query['job'])
    }elseif($method -eq 'POST' -and $path -eq '/api/avatar-replacement'){

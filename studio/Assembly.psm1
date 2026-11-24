@@ -24,7 +24,7 @@ function Set-LFAssemblyPlacement($Root,$Id,[int]$Slide,$Placement,[int]$Expected
  }
 }
 function Get-LFAssemblyInputs($Root,$Id,$Dir){
- $p=Read-LFProject $Root $Id;$selection=Get-LFSelectionInputs $Root $Id $Dir;$queue=Read-LFAvatarQueue $Dir;$placement=Read-LFPlacement $Dir
+ $p=Read-LFProject $Root $Id;$selection=Get-LFSelectionInputs $Root $Id $Dir -ForAssembly;$queue=Read-LFAvatarQueue $Dir;$placement=Read-LFPlacement $Dir
  $errors=@();$rows=@();$batch=$queue.batches|Select-Object -Last 1
  if(-not $batch){$errors+='No confirmed production batch.'}
  foreach($s in $selection.snapshot.slides){
@@ -32,15 +32,17 @@ function Get-LFAssemblyInputs($Root,$Id,$Dir){
    if($s.status -ne 'narration selected'){throw $s.status}
    $matches=@(foreach($jid in $queue.jobs){$j=Read-LFAvatarJob $Dir $jid;if($j.slide -eq $s.number -and $j.stage -eq 'Avatar Ready' -and -not $j.error -and -not $j.lease -and $j.validation.passed){$j}})
    if(-not $matches.Count){throw 'avatar not ready or unresolved exception'};$j=$matches[-1]
-   $null=Assert-LFAvatarArtifactAuthorization $Dir $j
+   $approval=Assert-LFAvatarArtifactAuthorization $Dir $j
+   if($approval.project_id -ne $Id){throw 'Avatar authorization belongs to another project.'}
+   $recordedEngine=Get-LFAvatarRecordedEngine $j $approval.snapshot
    if((ConvertTo-LFCanonicalJson $j.preset) -ne (ConvertTo-LFCanonicalJson $selection.snapshot.avatar_preset)){throw 'stale avatar generation binding'}
-   if($j.row.narration.sha256 -ne $s.narration.sha256 -or $j.validation.narration_sha256 -ne $s.narration.sha256 -or -not $j.validation.authoritative_audio_verified){throw 'stale avatar or audio binding'}
+   if($j.take -ne $s.selected_take -or $j.row.selected_take -ne $s.selected_take -or $j.row.narration.sha256 -ne $s.narration.sha256 -or $j.validation.narration_sha256 -ne $s.narration.sha256 -or -not $j.validation.authoritative_audio_verified){throw 'stale avatar or audio binding'}
    if((ConvertTo-LFCanonicalJson $j.row.preparation) -ne (ConvertTo-LFCanonicalJson $s.preparation) -or -not $j.validation.pause_verified -or [double]$j.validation.prepared_pause_seconds -ne [double]$s.preparation.post_speech_silence_seconds){throw 'prepared pause binding mismatch'}
    $path=Resolve-LFAvatarPath $Dir $j.output_path
    if(-not (Test-Path $path) -or (Get-FileHash $path).Hash -ne $j.output_sha256 -or $j.validation.output_sha256 -ne $j.output_sha256){throw 'avatar missing or hash mismatch'}
    $override=@($placement.overrides|Where-Object slide -eq $s.number)|Select-Object -First 1
    $pos=if($override){$override.placement}elseif($s.placement_override){$s.placement_override}else{$p.preset.placement};Assert-LFPlacement $pos $p
-   $rows+=@{slide=$s.number;take=$s.selected_take;job=$j.id;authorization=$j.authorization;path=$path;sha256=$j.output_sha256;narration=$s.narration;preparation=$s.preparation;placement=$pos;validation=$j.validation}
+   $rows+=@{engine=$recordedEngine;engine_label=if($recordedEngine){if($recordedEngine.type -eq 'avatar_iv'){'Avatar IV'}else{'Avatar III'}}else{'Unknown (legacy)'};media_use='historical verified reuse';slide=$s.number;take=$s.selected_take;job=$j.id;authorization=$j.authorization;path=$path;sha256=$j.output_sha256;narration=$s.narration;preparation=$s.preparation;placement=$pos;validation=$j.validation}
   }catch{$errors+="Slide $($s.number) - $($_.Exception.Message)"}
  }
  if(-not $selection.snapshot.slides.Count){$errors+='No enabled slides.'}

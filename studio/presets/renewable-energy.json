@@ -1,6 +1,7 @@
 {
   "id": "renewable-energy",
   "version": 1,
+  "avatar_engine_policy": {"slide_1":{"type":"avatar_iv"},"slides_2_onward":{"type":"avatar_iii"},"metadata_required":true},
   "name": "Renewable Energy — Solar Thermal proven settings",
   "narration": {"voice_id":"PqwAVcrzgTuCTbgkDpWl","model_id":"eleven_multilingual_v2","stability":0.34,"similarity_boost":0.80,"style":0.50,"use_speaker_boost":true,"speed":1.00,"takes_per_slide":3},
   "avatar": {"name":"SKM-BLUE-7","id":"f04bc24f9fd7480885c266c4f1d71f98","background_rgb":[255,255,255],"crop":{"x":870,"y":70,"width":640,"height":560},"torso_fade_pixels":70},

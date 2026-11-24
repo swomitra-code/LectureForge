@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'Narration.psm1')
 
 function ConvertTo-LFCanonicalJson($Value){
@@ -12,6 +12,22 @@ function ConvertTo-LFCanonicalJson($Value){
  if($Value -is [Collections.IEnumerable] -and $Value -isnot [string]){return '['+(@(foreach($item in $Value){ConvertTo-LFCanonicalJson $item}) -join ',')+']'}
  ConvertTo-Json -InputObject $Value -Compress
 }
+# Engine policy is derived only from authoritative slide metadata, never media paths.
+function Get-LFAvatarEngine($Number){
+ if($null -eq $Number -or $Number -is [bool] -or [string]$Number -notmatch '^[1-9][0-9]*$' -or [double]$Number -gt [int]::MaxValue){throw 'Authoritative positive integer slide number required.'}
+ @{type=if([int]$Number -eq 1){'avatar_iv'}else{'avatar_iii'}}
+}
+function Assert-LFAvatarEngine($Number,$Engine){
+ $expected=Get-LFAvatarEngine $Number
+ if(-not $Engine -or (ConvertTo-LFCanonicalJson $Engine) -ne (ConvertTo-LFCanonicalJson $expected)){throw 'Missing, uncertain or mismatched avatar engine.'}
+}
+function Get-LFAvatarCost($Number,$Engine,$Seconds,[bool]$Reuse=$false){
+ Assert-LFAvatarEngine $Number $Engine
+ $duration=[double]$Seconds
+ if($duration -le 0 -or [double]::IsNaN($duration) -or [double]::IsInfinity($duration)){throw 'Valid narration duration required for cost estimate.'}
+ $rates=if($Engine.type -eq 'avatar_iv'){@(2.31,4.83)}else{@(.60,.99)}
+ @{currency='USD';minimum_usd=if($Reuse){0}else{[math]::Round($duration/60*$rates[0],4)};maximum_usd=if($Reuse){0}else{[math]::Round($duration/60*$rates[1],4)};duration_seconds=$duration;engine=$Engine;basis='Published self-serve range; avatar billing category unverified';pricing_date='2026-10-28';source='https://help.heygen.com/en/articles/10060327-heygen-api-pricing-credits-explained'}
+}
 function Get-LFAvatarPreset($Project){
  [ordered]@{id=$Project.preset.id;version=$Project.preset.version;avatar=$Project.preset.avatar;encoding=$Project.preset.encoding;authoritative_audio=$Project.preset.recording.authoritative_selected_narration}
 }
@@ -21,12 +37,13 @@ function Resolve-LFReusableAsset([string]$Dir,[string]$Relative){
  if($path.Length -ge 250 -or -not $path.StartsWith(([IO.Path]::GetFullPath($Dir).TrimEnd('\')+'\'),[StringComparison]::OrdinalIgnoreCase)){throw 'Unsafe reusable avatar path.'}
  $path
 }
-function Get-LFSelectionInputs([string]$Root,[string]$Id,[string]$Dir){
+function Get-LFSelectionInputs([string]$Root,[string]$Id,[string]$Dir,[switch]$ForAssembly){
  $p=Read-LFProject $Root $Id;$n=Read-LFNarrationFile $Dir
  $preset=Get-LFAvatarPreset $p;$presetHash=Get-LFTextHash (ConvertTo-LFCanonicalJson $preset)
  $registryFile=Join-Path $Dir 'avatars.json';$registry=@();$registryHash=$null
  if(Test-Path $registryFile){$registryHash=(Get-FileHash $registryFile).Hash;$registry=@((Get-Content -Raw -Encoding UTF8 $registryFile|ConvertFrom-Json).assets)}
  $rows=@(foreach($s in $p.slides|Where-Object enabled){
+  $engine=Get-LFAvatarEngine $s.number
   $r=Get-LFCurrentRevision $n $p $s
   $old=@($n.revisions|Where-Object {$_.slide_number -eq $s.number -and $_.selected_take})|Select-Object -Last 1
   $status='missing narration selection';$take=$null;$asset=$null;$reuse=$null;$preparation=$null
@@ -41,17 +58,23 @@ function Get-LFSelectionInputs([string]$Root,[string]$Id,[string]$Dir){
     $asset=[ordered]@{id=$r.id+'/'+$take+'/'+$t.attempts[-1].id;path=$t.asset.path;sha256=$t.asset.sha256;duration_seconds=$t.asset.duration_seconds;decode_ok=$true}
     $preparation=[ordered]@{post_speech_silence_seconds=$r.pause_seconds;pause_samples=$t.asset.pause_samples;sample_rate=$t.asset.pause_sample_rate}
     $status='narration selected'
-    foreach($candidate in $registry){
+    # Assembly verifies completed jobs and their original receipts independently.
+    # Keep uncertain registry engines fail-closed in NEW paid authorization reviews.
+    $reuseCandidates=if($ForAssembly){@()}else{$registry}
+    foreach($candidate in $reuseCandidates){
      if($candidate.slide_number -ne $s.number -or $candidate.status -ne 'approved' -or $candidate.rejected -eq $true -or $candidate.narration_sha256 -ne $asset.sha256 -or $candidate.preset_sha256 -ne $presetHash -or $candidate.validation.passed -ne $true -or $candidate.validation.authoritative_audio_verified -ne $true){continue}
+     if(-not $candidate.engine){throw 'Previously approved avatar has unknown engine; reconcile metadata before generation.'}
+     if((ConvertTo-LFCanonicalJson $candidate.engine) -ne (ConvertTo-LFCanonicalJson $engine)){continue}
      try{
       $path=Resolve-LFReusableAsset $Dir $candidate.path
-      if((Test-Path $path) -and (Get-FileHash $path).Hash -eq $candidate.sha256){$reuse=[ordered]@{id=$candidate.id;path=$candidate.path;sha256=$candidate.sha256;narration_sha256=$candidate.narration_sha256;preset_sha256=$candidate.preset_sha256};if($candidate.video_id){$reuse['video_id']=$candidate.video_id};break}
+      if((Test-Path $path) -and (Get-FileHash $path).Hash -eq $candidate.sha256){$reuse=[ordered]@{engine=$engine;id=$candidate.id;path=$candidate.path;sha256=$candidate.sha256;narration_sha256=$candidate.narration_sha256;preset_sha256=$candidate.preset_sha256};if($candidate.video_id){$reuse['video_id']=$candidate.video_id};break}
      }catch{ } # Invalid historical assets cannot earn reuse credit.
     }
    }catch{$asset=$null;$preparation=$null;$status='selected asset missing/invalid'}
   }
-  [ordered]@{slide_id=$Id+'/'+$s.number;number=$s.number;title=$s.title;selected_take=$take;status=$status;narration=$asset;script_revision=if($r){$r.script_revision}else{$null};script_sha256=Get-LFTextHash $s.script;narration_revision=if($r){$r.id}else{$null};preparation=$preparation;placement_override=$s.placement_override;reusable_avatar=$reuse;new_jobs=if($asset -and -not $reuse){1}else{0}}
+  [ordered]@{engine=$engine;cost_estimate=if($asset){Get-LFAvatarCost $s.number $engine $asset.duration_seconds ([bool]$reuse)}else{$null};slide_id=$Id+'/'+$s.number;number=$s.number;title=$s.title;selected_take=$take;status=$status;narration=$asset;script_revision=if($r){$r.script_revision}else{$null};script_sha256=Get-LFTextHash $s.script;narration_revision=if($r){$r.id}else{$null};preparation=$preparation;placement_override=$s.placement_override;reusable_avatar=$reuse;new_jobs=if($asset -and -not $reuse){1}else{0}}
  })
+ if(@($p.slides.number|Group-Object|Where-Object Count -gt 1).Count){throw 'Duplicate authoritative slide numbers.'}
  $valid=$rows.Count -gt 0 -and @($rows|Where-Object {$_.status -ne 'narration selected'}).Count -eq 0
  $input=[ordered]@{project_id=$Id;project_revision=$p.version;intent_revision=if($n.PSObject.Properties.Name -contains 'intent_revision'){$n.intent_revision}else{0};source_sha256=$p.source.sha256;enabled_slide_set=@($rows.number);excluded_slides=@($p.slides|Where-Object {-not $_.enabled}|ForEach-Object number);avatar_preset=$preset;avatar_preset_sha256=$presetHash;default_placement=$p.preset.placement;recording_policy=$p.preset.recording;registry_sha256=$registryHash;slides=$rows;can_authorize=$valid;expected_new_provider_jobs=@($rows|Where-Object {$_.new_jobs -eq 1}).Count;reusable_avatars=@($rows|Where-Object reusable_avatar).Count}
  @{snapshot=$input;binding_sha256=Get-LFTextHash (ConvertTo-LFCanonicalJson $input)}

@@ -20,8 +20,8 @@ async function request(url,body){
  if(url.startsWith('/api/selection-review')){review.saved={phase:body.phase};review.review={id:'binding',snapshot:structuredClone(snapshot)};return review;}
  if(url.startsWith('/api/avatar-authorize')){assert.equal(body.confirm,true);assert.equal(review.saved.phase,'confirmation');review.authorization_status='authorized';return {};}
  if(url.startsWith('/api/avatar-status'))return avatars;
- if(url.startsWith('/api/avatar-replacement')&&body){assert.equal(body.confirm,true);assert.equal(body.job,'2');avatars.jobs[1].stage='Queued';avatars.jobs[1].provider_status=null;avatars.exceptions=0;avatars.queued=1;return {job:'replacement'};}
- if(url.startsWith('/api/avatar-replacement'))return {job:'2',slide:2,title:'Slide 2',selected_take:2,avatar_preset:{avatar:preset.avatar},expected_new_provider_jobs:1,reusable_avatars:0,paid_replacement:true,selection_binding:'binding'};
+ if(url.startsWith('/api/avatar-replacement')&&body){assert.equal(body.confirm,true);assert.equal(body.job,'2');avatars.jobs[1].stage='Authorized';avatars.jobs[1].provider_status=null;avatars.exceptions=0;avatars.queued=0;return {job:'replacement'};}
+ if(url.startsWith('/api/avatar-replacement'))return {job:'2',slide:2,title:'Slide 2',selected_take:2,engine:{type:'avatar_iii'},cost_estimate:{minimum_usd:.1,maximum_usd:.165},avatar_preset:{avatar:preset.avatar},expected_new_provider_jobs:1,reusable_avatars:0,paid_replacement:true,selection_binding:'binding'};
  if(url.startsWith('/api/assembly-ready'))return {ready:avatars.ready===2&&avatars.exceptions===0,errors:['Avatars not ready'],binding:'assembly-binding',snapshot:{slides},placement,default_placement:preset.placement};
  if(url.startsWith('/api/assembly-create')){if(assemblyFailure)throw Error(assemblyFailure);await new Promise(r=>setTimeout(r,10));if(!assembly.current)assembly.current={id:'attempt-1',binding:body.expected,stage:'Queued',slide:0};return assembly;}
  if(url.startsWith('/api/assembly-status'))return assembly;
@@ -57,12 +57,23 @@ for(const file of ['selections.js','avatars.js','assembly.js'])run(fs.readFileSy
  await get('confirm-avatars').onclick();
  assert.equal(calls.filter(c=>c.url.includes('avatar-authorize')).length,1);
  avatars={...avatars,authorized:2,authorization:'binding',queued:2,jobs:slides.map(s=>({id:String(s.number),slide:s.number,stage:'Queued',row:{narration:{}},history:[]}))};
- await run('loadAvatarStatus()');assert.equal(get('avatar-dashboard').hidden,false);assert.match(get('avatar-summary').textContent,/2 queued/);
+ // The backend reconciles historical provenance into recorded_engine for display.
+ avatars.jobs[0].engine={type:'avatar_iv'};avatars.jobs[1].engine={type:'avatar_iv'};
+ avatars.jobs[0].recorded_engine={type:'avatar_iv'};avatars.jobs[1].recorded_engine={type:'avatar_iv'};
+ await run('loadAvatarStatus()');
+ assert.match(get('avatar-jobs').children[0].children[1].textContent,/Recorded job engine: Avatar IV.*Intended selection engine: Avatar IV/);
+ assert.match(get('avatar-jobs').children[1].children[1].textContent,/Recorded job engine: Avatar IV.*Intended selection engine: Avatar III/);
+ // A raw engine alone must not substitute for verified recorded provenance.
+ avatars.jobs[1].recorded_engine=null;await run('loadAvatarStatus()');
+ assert.match(get('avatar-jobs').children[1].children[1].textContent,/Recorded job engine: Unknown/);
+ avatars.jobs[1].recorded_engine={type:'avatar_iv'};
+ assert.match(run('avatarExpectedCost({reusable_avatar:{id:"verified"},cost_estimate:{minimum_usd:0,maximum_usd:0}})'),/0.0000.*verified reusable asset/);
+ assert.equal(get('avatar-dashboard').hidden,false);assert.match(get('avatar-summary').textContent,/2 queued/);
  avatars.provider_processing=1;avatars.jobs[0].stage='HeyGen Processing';await run('loadAvatarStatus()');assert.match(get('avatar-summary').textContent,/1 provider processing/);
  avatars.ready=1;avatars.jobs[0].stage='Avatar Ready';await run('loadAvatarStatus()');assert.equal(get('create-recording').disabled,true);
  avatars.exceptions=1;avatars.jobs[1].stage='Exception';avatars.jobs[1].provider_status='failed';avatars.jobs[1].error='HeyGen job failed';await run('loadAvatarStatus()');assert.equal(get('create-recording').disabled,true);
- const failedRow=get('avatar-jobs').children[1],retry=failedRow.children.find(x=>x.textContent==='Retry / Re-authorize');assert.ok(retry,'Failed provider job exposes retry authorization');
- await retry.onclick();assert.equal(get('replacement-confirmation').hidden,false);assert.match(get('replacement-summary').textContent,/Slide 2.*Take 2.*1 NEW HeyGen job.*0 reused.*PAID/);assert.equal(calls.filter(c=>c.url.includes('avatar-replacement')&&c.body).length,0,'Summary makes no paid submission');
+ const failedRow=get('avatar-jobs').children[1],retry=failedRow.children.find(x=>x.textContent==='Authorize Replacement Generation');assert.ok(retry,'Failed provider job exposes retry authorization');
+ await retry.onclick();assert.equal(get('replacement-confirmation').hidden,false);assert.match(get('replacement-summary').textContent,/Recorded job engine: Avatar IV.*Replacement engine: Avatar III.*0.1000 to \$0.1650/);assert.match(get('replacement-summary').textContent,/Slide 2.*Take 2.*1 NEW HeyGen job.*0 reused.*PAID/);assert.equal(calls.filter(c=>c.url.includes('avatar-replacement')&&c.body).length,0,'Summary makes no paid submission');
  await get('confirm-replacement').onclick();assert.equal(calls.filter(c=>c.url.includes('avatar-replacement')&&c.body).length,1,'Explicit confirmation queues one replacement');
  assert.equal(get('create-recording').disabled,true,'Recording remains gated while replacement is queued');
  avatars.exceptions=0;avatars.ready=2;avatars.jobs[1].stage='Avatar Ready';await run('loadAvatarStatus()');assert.equal(get('create-recording').disabled,false);

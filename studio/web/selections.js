@@ -1,4 +1,13 @@
 'use strict';
+function avatarEngineLabel(engine){return ({avatar_iv:'Avatar IV',avatar_iii:'Avatar III'})[engine?.type]||'Unknown';}
+function avatarCostKnown(c){return !!c&&Number.isFinite(c.minimum_usd)&&Number.isFinite(c.maximum_usd)&&c.minimum_usd>=0&&c.maximum_usd>=c.minimum_usd;}
+function avatarExpectedCost(r){
+ const c=r.cost_estimate;
+ if(!avatarCostKnown(c))return 'Cost Unknown - generation blocked';
+ if(r.reusable_avatar&&c.minimum_usd===0&&c.maximum_usd===0)return 'Expected generation cost: USD $0.0000 - verified reusable asset';
+ return `Expected generation cost: USD $${c.minimum_usd.toFixed(4)} to $${c.maximum_usd.toFixed(4)} (billing category unverified)`;
+}
+function avatarCostLabel(r){return `${avatarEngineLabel(r.engine)} | ${avatarExpectedCost(r)}`;}
 let selectionReview=null,selectionProjectId=null,selectionBusy=false,selectionPolling=false;
 async function loadSelectionReview(restore=false){
  if(!project||stopped)return;
@@ -26,7 +35,7 @@ function renderSelectionReview(){
  $('selection-rows').replaceChildren();
  for(const r of s.slides){
   const tr=document.createElement('tr');
-  const cells=[`Slide ${r.number} — ${r.title}`,r.selected_take?`Take ${r.selected_take}`:'Missing',r.narration?`${r.narration.duration_seconds.toFixed(3)} s`:'—',r.preparation?.post_speech_silence_seconds?`${r.preparation.post_speech_silence_seconds.toFixed(3)} s prepared pause`:'None',r.status,r.reusable_avatar?'Reusable approved asset · 0 new jobs':r.narration?'1 new job':'Blocked'];
+  const cells=[`Slide ${r.number} — ${r.title}`,r.selected_take?`Take ${r.selected_take}`:'Missing',r.narration?`${r.narration.duration_seconds.toFixed(3)} s`:'—',r.preparation?.post_speech_silence_seconds?`${r.preparation.post_speech_silence_seconds.toFixed(3)} s prepared pause`:'None',r.status+' | '+avatarCostLabel(r),r.reusable_avatar?'Reusable approved asset · 0 new jobs':r.narration?'1 new job':'Blocked'];
   for(const text of cells){const td=document.createElement('td');td.textContent=text;tr.append(td);}
   const td=document.createElement('td'),change=document.createElement('button');change.className='secondary';change.textContent='CHANGE';change.setAttribute('aria-label',`Change Slide ${r.number} narration`);change.onclick=()=>action(async()=>{
    await save();await request('/api/selection-change?id='+project.id,{slide:r.number});await loadNarration();reviewNumber=r.number;$('selection-summary').hidden=false;$('review-panel').hidden=false;renderReview();$('review-panel').scrollIntoView({block:'start'});
@@ -40,7 +49,7 @@ function renderSelectionReview(){
  const reviewed=d.review?.snapshot;
  if(reviewed){
   $('confirmation-cost').textContent=`${reviewed.slides.length} slides · ${reviewed.expected_new_provider_jobs} NEW HeyGen jobs · ${reviewed.reusable_avatars} reusable approved avatars`;
-  $('confirmation-mapping').replaceChildren();for(const r of reviewed.slides){const li=document.createElement('li');li.textContent=`Slide ${r.number} → Take ${r.selected_take}${r.preparation?.post_speech_silence_seconds?` · ${r.preparation.post_speech_silence_seconds.toFixed(3)} s prepared pause`:''}`;$('confirmation-mapping').append(li);}
+  $('confirmation-mapping').replaceChildren();for(const r of reviewed.slides){const li=document.createElement('li');li.textContent=`Slide ${r.number} → Take ${r.selected_take} | ${avatarCostLabel(r)}${r.preparation?.post_speech_silence_seconds?` · ${r.preparation.post_speech_silence_seconds.toFixed(3)} s prepared pause`:''}`;$('confirmation-mapping').append(li);}
   $('confirmation-excluded').textContent='Excluded slides: '+(reviewed.excluded_slides.join(', ')||'none');
  }
  $('confirm-avatars').disabled=selectionBusy||d.review_stale||!s.can_authorize||already||!reviewed;

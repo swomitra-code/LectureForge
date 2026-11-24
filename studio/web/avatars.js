@@ -1,5 +1,5 @@
 'use strict';
-let avatarBusy=false,avatarState=null,avatarShown=null,avatarReadinessSignature=null,replacementSummary=null;
+let avatarBusy=false,avatarState=null,avatarShown=null,avatarReadinessSignature=null,replacementSummary=null,resolutionBusy=false;
 const avatarRecoveryDrafts=new Map();
 async function loadAvatarStatus(){
  if(!project||stopped||avatarBusy||(document.activeElement&&$('avatar-jobs').contains(document.activeElement)&&document.activeElement.tagName==='INPUT'))return;avatarBusy=true;const id=project.id;
@@ -14,7 +14,16 @@ async function loadAvatarStatus(){
   $('avatar-jobs').replaceChildren();
   for(const j of d.jobs){
    const row=document.createElement('article'),title=document.createElement('h3');title.textContent=`Slide ${j.slide} — ${j.stage}${j.stage==='Avatar Ready'&&j.validation?.prepared_pause_seconds?` — ${j.validation.prepared_pause_seconds.toFixed(3)} s pause verified`:''}`;row.append(title);
-   const details=document.createElement('details');details.dataset.job=j.id;details.open=open.has(j.id);const label=document.createElement('summary');label.textContent='View Details';const pre=document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent=JSON.stringify({take:j.take,authorization:j.authorization,job_id:j.video_id,narration_sha256:j.row.narration.sha256,output:j.output_path,placement:j.placement,validation:j.validation,error:j.error,history:j.history},null,2);details.append(label,pre);row.append(details);
+   row.dataset.job=j.id;
+   const engine=document.createElement('p');engine.className='avatar-engine';
+   engine.textContent=`Recorded job engine: ${(j.recorded_engine?avatarEngineLabel(j.recorded_engine):'Unknown (legacy)')} | Intended ${j.stage==='Exception'?'replacement':'selection'} engine: ${Number(j.slide)===1?'Avatar IV':'Avatar III'}`;
+   const cost=document.createElement('p');cost.className='avatar-cost';cost.textContent=avatarExpectedCost({cost_estimate:j.cost_estimate,reusable_avatar:j.row.reusable_avatar});
+   row.append(engine,cost);
+   const details=document.createElement('details');details.dataset.job=j.id;details.open=open.has(j.id);const label=document.createElement('summary');label.textContent='View Details';const pre=document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent=JSON.stringify({take:j.take,engine:j.engine,cost_estimate:j.cost_estimate,authorization:j.authorization,job_id:j.video_id,narration_sha256:j.row.narration.sha256,output:j.output_path,placement:j.placement,validation:j.validation,error:j.error,history:j.history},null,2);details.append(label,pre);row.append(details);
+   if(j.stage==='Authorized'){
+    const generate=document.createElement('button');generate.textContent='Generate Authorized Selection';
+    generate.onclick=()=>action(async()=>{generate.disabled=true;try{await request('/api/avatar-retry?id='+id,{job:j.id,action:'generate'});await loadAvatarStatus();}finally{generate.disabled=false;}});row.append(generate);
+   }
    if(j.stage==='Exception'){
     const recoverable=j.exception_kind==='existing submission'||(j.submission_intent&&!j.recovery&&j.provider_status!=='failed');
     const error=document.createElement('p');error.textContent=recoverable?'Existing HeyGen submission could not be linked automatically. Recover the existing video to continue.':j.error;row.append(error);
@@ -31,14 +40,31 @@ async function loadAvatarStatus(){
     if(j.video_id&&j.provider_status==='completed')actions.push(['download','Retry avatar download']);
     if(j.raw_path)actions.push(['convert','Retry white-avatar conversion']);
     if(j.output_path||j.row.reusable_avatar)actions.push(['validate','Retry local validation']);
-    if(j.provider_status==='failed')actions.push(['replacement','Retry / Re-authorize']);
-    for(const [kind,text] of actions){const b=document.createElement('button');b.className='secondary';b.textContent=text;b.onclick=()=>action(async()=>{if(kind==='replacement'){replacementSummary=await request('/api/avatar-replacement?id='+project.id+'&job='+j.id);const preset=replacementSummary.avatar_preset?.avatar;$('replacement-summary').textContent=`Slide ${replacementSummary.slide} — ${replacementSummary.title} · Take ${replacementSummary.selected_take} · Avatar ${preset?.name||preset?.id} · ${replacementSummary.expected_new_provider_jobs} NEW HeyGen job · ${replacementSummary.reusable_avatars} reused · PAID replacement generation`;$('replacement-confirmation').hidden=false;$('replacement-confirmation').scrollIntoView({block:'start'});return;}const body={job:j.id,action:kind};await request('/api/avatar-retry?id='+project.id,body);await loadAvatarStatus();});row.append(b);}
+    if(j.provider_status==='failed')actions.push(['replacement','Authorize Replacement Generation']);
+    if(j.can_resume_authorization){
+     const resume=document.createElement('button');resume.className='secondary';resume.textContent='Resume Current Authorization';
+     resume.onclick=()=>action(async()=>{
+      replacementSummary=await request('/api/avatar-resume-authorization?id='+id+'&job='+j.id);
+      replacementSummary.project_id=id;replacementSummary.endpoint='resume-authorization';
+      $('confirm-replacement').disabled=false;$('confirm-replacement').textContent='Resume Current Authorization';
+      $('replacement-summary').textContent=`Slide ${replacementSummary.slide} — ${replacementSummary.title} · Take ${replacementSummary.selected_take} · Keep existing authorization ${replacementSummary.authorization}. Restore this job to Authorized; no new authorization or HeyGen submission.`;
+      $('replacement-purpose').textContent='This preserves the existing authorization and records the resolved exception in history. Use Generate Authorized Selection separately to start generation.';
+      $('replacement-confirmation').hidden=false;$('replacement-confirmation').scrollIntoView({block:'start'});
+     });row.append(resume);
+    }
+    if(!j.can_resume_authorization&&j.exception_kind==='stale authorization'&&!j.submission_intent&&!j.video_id&&!j.raw_path&&!j.output_path&&!j.existing_submission_id)actions.push(['reauthorize','Reauthorize Current Selection']);
+    for(const [kind,text] of actions){const b=document.createElement('button');b.className='secondary';b.textContent=text;b.onclick=()=>action(async()=>{if(kind==='replacement'||kind==='reauthorize'){$('replacement-purpose').textContent='This authorizes one paid generation for the selection shown. Authorization does not submit a HeyGen job. Choose Generate Authorized Selection afterward to start.';replacementSummary=await request('/api/avatar-'+kind+'?id='+id+'&job='+j.id);replacementSummary.project_id=id;replacementSummary.endpoint=kind;$('confirm-replacement').disabled=avatarEngineLabel(replacementSummary.engine)==='Unknown'||!avatarCostKnown(replacementSummary.cost_estimate);$('confirm-replacement').textContent=kind==='replacement'?'Authorize Replacement Generation':'Reauthorize Current Selection';const preset=replacementSummary.avatar_preset?.avatar;$('replacement-summary').textContent=`Slide ${replacementSummary.slide} — ${replacementSummary.title} · Take ${replacementSummary.selected_take} · Avatar ${preset?.name||preset?.id} | Recorded job engine: ${(j.recorded_engine?avatarEngineLabel(j.recorded_engine):'Unknown (legacy)')} | Replacement engine: ${avatarCostLabel(replacementSummary)} · ${replacementSummary.expected_new_provider_jobs} NEW HeyGen job · ${replacementSummary.reusable_avatars} reused · PAID generation authorization only - use Generate Authorized Selection afterward`;$('replacement-confirmation').hidden=false;$('replacement-confirmation').scrollIntoView({block:'start'});return;}const body={job:j.id,action:kind};await request('/api/avatar-retry?id='+project.id,body);await loadAvatarStatus();});row.append(b);}
    }
    $('avatar-jobs').append(row);
   }
  }catch(e){message(e.message,true);}finally{avatarBusy=false;}
 }
 $('pause-avatars').onclick=()=>action(async()=>{if(!avatarState)return;await request('/api/avatar-pause?id='+project.id,{paused:!avatarState.paused});await loadAvatarStatus();});
-$('confirm-replacement').onclick=()=>action(async()=>{if(!replacementSummary)return;await request('/api/avatar-replacement?id='+project.id,{job:replacementSummary.job,confirm:true,expected:replacementSummary.selection_binding});replacementSummary=null;$('replacement-confirmation').hidden=true;await loadAvatarStatus();});
+$('confirm-replacement').onclick=()=>action(async()=>{
+ if(!replacementSummary||resolutionBusy)return;
+ const summary=replacementSummary;if(summary.project_id!==project.id){replacementSummary=null;$('replacement-confirmation').hidden=true;return;}
+ resolutionBusy=true;$('confirm-replacement').disabled=true;
+ try{await request('/api/avatar-'+summary.endpoint+'?id='+summary.project_id,{job:summary.job,confirm:true,expected:summary.selection_binding});replacementSummary=null;$('replacement-confirmation').hidden=true;await loadAvatarStatus();message('Current selection authorized. Choose Generate Authorized Selection to start generation.');}finally{resolutionBusy=false;$('confirm-replacement').disabled=false;}
+});
 $('cancel-replacement').onclick=()=>{replacementSummary=null;$('replacement-confirmation').hidden=true;};
 setInterval(loadAvatarStatus,2000);

@@ -11,7 +11,7 @@ function ProviderAllowed {
  if(Test-Path $policy){$v=Get-Content -Raw $policy|ConvertFrom-Json;if($v.provider_calls_enabled -eq $false){throw 'Provider calls disabled for this isolated fixture runtime.'}}
 }
 function Request($Method,$Path,$Body=$null){if($j.recovery -and $Method -ne 'GET'){throw 'Recovered submissions cannot create provider jobs.'};ProviderAllowed;Update @{provider_calls=($j.provider_calls+1)};Invoke-LFHeyGen $Method $Path $Body}
-function CheckInputs { if($j.recovery){Assert-LFAvatarRecoveryInputs $root $Id $dir $j;return};$approved=Assert-LFAvatarInputs $root $Id $dir $j.authorization;Assert-LFAvatarJobBinding $approved.snapshot $j;$receipt=Get-Content -Raw (Get-LFApprovalPath $dir $j.authorization consumed)|ConvertFrom-Json;if($receipt.consumer -ne 'lectureforge-avatar-worker-1' -or $receipt.authorization_sha256 -ne (Get-FileHash (Get-LFApprovalPath $dir $j.authorization authorization)).Hash){throw 'Incompatible authorization consumption receipt.'};if((Get-FileHash (Resolve-LFNarrationAsset $dir $j.row.narration.path)).Hash -ne $j.row.narration.sha256){throw 'Authoritative narration changed.'} }
+function CheckInputs { Assert-LFAvatarEngine $j.slide $j.engine;Assert-LFAvatarEngine $j.row.number $j.row.engine;if($j.slide -ne $j.row.number){throw 'Job slide metadata mismatch.'}; if($j.recovery){Assert-LFAvatarRecoveryInputs $root $Id $dir $j;return};$approved=Assert-LFAvatarInputs $root $Id $dir $j.authorization;Assert-LFAvatarJobBinding $approved.snapshot $j;$receipt=Get-Content -Raw (Get-LFApprovalPath $dir $j.authorization consumed)|ConvertFrom-Json;if($receipt.consumer -ne 'lectureforge-avatar-worker-1' -or $receipt.authorization_sha256 -ne (Get-FileHash (Get-LFApprovalPath $dir $j.authorization authorization)).Hash){throw 'Incompatible authorization consumption receipt.'};if((Get-FileHash (Resolve-LFNarrationAsset $dir $j.row.narration.path)).Hash -ne $j.row.narration.sha256){throw 'Authoritative narration changed.'} }
 function ValidateWhite($Path,$Evidence){
  [void][IO.Directory]::CreateDirectory($Evidence)
  $n=Resolve-LFNarrationAsset $dir $j.row.narration.path;$np=Get-V2Probe $n;$probe=Get-V2Probe $Path;Assert-V2WhiteAvatarProfile $probe
@@ -51,7 +51,7 @@ try{
    if(-not $j.audio_asset_id){Update @{provider_calls=($j.provider_calls+1)};$asset=Send-LFHeyGenAudio (Resolve-LFNarrationAsset $dir $j.row.narration.path);Update @{audio_asset_id=$asset}}
    CheckInputs
    if($j.submission_intent){throw 'Submission uncertain; reconcile existing job. Never resubmit.'}
-   $body=@{type='avatar';avatar_id=$j.preset.avatar.id;title=('LectureForge '+$Id+' Slide '+$j.slide+' Take '+$j.take);resolution='1080p';aspect_ratio='16:9';remove_background=$true;output_format='webm';audio_asset_id=$j.audio_asset_id}
+   $body=@{engine=$j.engine;type='avatar';avatar_id=$j.preset.avatar.id;title=('LectureForge '+$Id+' Slide '+$j.slide+' Take '+$j.take);resolution='1080p';aspect_ratio='16:9';remove_background=$true;output_format='webm';audio_asset_id=$j.audio_asset_id}
    Invoke-LFNarrationLock $root $Id {param($d) $null=Assert-LFAvatarInputs $root $Id $d $j.authorization;$live=Read-LFAvatarJob $d $Job;if($live.submission_intent){throw 'Submission already attempted.'};$live.submission_intent=$true;$live.stage='Submitting to HeyGen';$live.history+=,'Submitting to HeyGen';Save-LFAvatarJob $d $live}
    $j=Read-LFAvatarJob $dir $Job;$created=Request POST '/v3/videos' $body
    if(-not $created.video_id){throw 'No provider job ID returned; submission uncertain.'}

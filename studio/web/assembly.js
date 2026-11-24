@@ -6,7 +6,7 @@ async function checkAssembly(refreshPlacement=true){
  const id=project.id,d=await request('/api/assembly-ready?id='+id);
  if(project?.id!==id)return;
  assemblyReady=d;assemblyProject=id;
- $('assembly-gate').textContent=d.ready?`${d.snapshot.slides.length} slides ready for assembly`:d.errors.join('\n');
+ $('assembly-gate').textContent=d.ready?`${d.snapshot.slides.length} slides ready for assembly ? `+d.snapshot.slides.map(s=>`Slide ${s.slide}: ${s.engine_label} (verified reuse)`).join('; '):d.errors.join('\n');
  const active=assemblyState?.current&&!['Complete','Exception'].includes(assemblyState.current.stage);
  $('create-recording').disabled=dirty||active||!d.ready;
  if(refreshPlacement){
