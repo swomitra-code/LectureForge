@@ -4,6 +4,7 @@ Import-Module (Join-Path $PSScriptRoot 'AvatarProduction.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'HeyGenProvider.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'WhiteAvatar.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Render.psm1') -Force
+. (Join-Path $PSScriptRoot 'AvatarDownload.ps1')
 $root=Get-LFRoot $RuntimeRoot;$dir=Get-LFProjectPath $root $Id
 function Update($Values){Invoke-LFNarrationLock $root $Id {param($d) $j=Read-LFAvatarJob $d $Job;foreach($key in $Values.Keys){$j.$key=$Values[$key]};if($Values.ContainsKey('stage')){$j.history+=,$Values.stage};Save-LFAvatarJob $d $j};$script:j=Read-LFAvatarJob $dir $Job}
 function ProviderAllowed {
@@ -11,7 +12,7 @@ function ProviderAllowed {
  if(Test-Path $policy){$v=Get-Content -Raw $policy|ConvertFrom-Json;if($v.provider_calls_enabled -eq $false){throw 'Provider calls disabled for this isolated fixture runtime.'}}
 }
 function Request($Method,$Path,$Body=$null){if($j.recovery -and $Method -ne 'GET'){throw 'Recovered submissions cannot create provider jobs.'};ProviderAllowed;Update @{provider_calls=($j.provider_calls+1)};Invoke-LFHeyGen $Method $Path $Body}
-function CheckInputs { Assert-LFAvatarEngine $j.slide $j.engine;Assert-LFAvatarEngine $j.row.number $j.row.engine;if($j.slide -ne $j.row.number){throw 'Job slide metadata mismatch.'}; if($j.recovery){Assert-LFAvatarRecoveryInputs $root $Id $dir $j;return};$approved=Assert-LFAvatarInputs $root $Id $dir $j.authorization;Assert-LFAvatarJobBinding $approved.snapshot $j;$receipt=Get-Content -Raw (Get-LFApprovalPath $dir $j.authorization consumed)|ConvertFrom-Json;if($receipt.consumer -ne 'lectureforge-avatar-worker-1' -or $receipt.authorization_sha256 -ne (Get-FileHash (Get-LFApprovalPath $dir $j.authorization authorization)).Hash){throw 'Incompatible authorization consumption receipt.'};if((Get-FileHash (Resolve-LFNarrationAsset $dir $j.row.narration.path)).Hash -ne $j.row.narration.sha256){throw 'Authoritative narration changed.'} }
+function CheckInputs { Assert-LFEngineShape $j.slide $j.engine;Assert-LFEngineShape $j.row.number $j.row.engine;if((ConvertTo-LFCanonicalJson $j.engine) -ne (ConvertTo-LFCanonicalJson $j.row.engine)){throw 'Job engine differs from approved row.'};if($j.slide -ne $j.row.number){throw 'Job slide metadata mismatch.'}; if($j.recovery){Assert-LFAvatarRecoveryInputs $root $Id $dir $j;return};$approved=Assert-LFAvatarInputs $root $Id $dir $j.authorization;Assert-LFAvatarJobBinding $approved.snapshot $j;$receipt=Get-Content -Raw (Get-LFApprovalPath $dir $j.authorization consumed)|ConvertFrom-Json;if($receipt.consumer -ne 'lectureforge-avatar-worker-1' -or $receipt.authorization_sha256 -ne (Get-FileHash (Get-LFApprovalPath $dir $j.authorization authorization)).Hash){throw 'Incompatible authorization consumption receipt.'};if((Get-FileHash (Resolve-LFNarrationAsset $dir $j.row.narration.path)).Hash -ne $j.row.narration.sha256){throw 'Authoritative narration changed.'} }
 function ValidateWhite($Path,$Evidence){
  [void][IO.Directory]::CreateDirectory($Evidence)
  $n=Resolve-LFNarrationAsset $dir $j.row.narration.path;$np=Get-V2Probe $n;$probe=Get-V2Probe $Path;Assert-V2WhiteAvatarProfile $probe
@@ -48,6 +49,7 @@ try{
    ProviderAllowed
    $look=Request GET ('/v3/avatars/looks/'+$j.preset.avatar.id)
    if($look.id -ne $j.preset.avatar.id -or $look.status -ne 'completed'){throw 'Approved avatar is unavailable.'}
+   if($j.preset.avatar.id -ne (Get-LFPreset).avatar.id -and ($look.preferred_orientation -ne 'landscape' -or $j.engine.type -notin $look.supported_api_engines)){throw 'Selected avatar no longer supports the authorized engine or landscape orientation.'}
    if(-not $j.audio_asset_id){Update @{provider_calls=($j.provider_calls+1)};$asset=Send-LFHeyGenAudio (Resolve-LFNarrationAsset $dir $j.row.narration.path);Update @{audio_asset_id=$asset}}
    CheckInputs
    if($j.submission_intent){throw 'Submission uncertain; reconcile existing job. Never resubmit.'}
@@ -70,15 +72,13 @@ try{
  }elseif($j.stage -eq 'Downloading Avatar'){
   ProviderAllowed;$uri=[uri]$j.download_url;if($uri.Scheme -ne 'https'){throw 'Invalid download URL.'}
   $rel="a/$Job/raw-$([guid]::NewGuid().ToString('N').Substring(0,8)).webm";$path=Join-Path $dir $rel
-  Update @{provider_calls=($j.provider_calls+1)}
-  Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile ($path+'.part') -TimeoutSec 180
-  if((Get-Item ($path+'.part')).Length -le 0){throw 'Empty avatar download.'}
-  [IO.File]::Move(($path+'.part'),$path);Update @{raw_path=$rel;raw_sha256=(Get-FileHash $path).Hash;stage='Avatar Downloaded'}
+  Receive-LFCompletedAvatar $uri $path { Update @{provider_calls=($j.provider_calls+1)} }
+  Update @{raw_path=$rel;raw_sha256=(Get-FileHash $path).Hash;stage='Avatar Downloaded'}
  }elseif($j.stage -eq 'Avatar Downloaded'){
   CheckInputs
   $suffix=[guid]::NewGuid().ToString('N').Substring(0,8);$out="a/$Job/w-$suffix.mp4";$ev=Join-Path $dir "a/$Job/e-$suffix"
   Update @{stage='White Avatar Building';attempt=($j.attempt+1)}
-  $v=New-V2WhiteAvatar -Avatar (Resolve-LFAvatarPath $dir $j.raw_path) -AvatarSha256 $j.raw_sha256 -Narration (Resolve-LFNarrationAsset $dir $j.row.narration.path) -NarrationSha256 $j.row.narration.sha256 -Output (Join-Path $dir $out) -EvidenceDirectory $ev
+  $v=New-V2WhiteAvatar -Avatar (Resolve-LFAvatarPath $dir $j.raw_path) -AvatarSha256 $j.raw_sha256 -Narration (Resolve-LFNarrationAsset $dir $j.row.narration.path) -NarrationSha256 $j.row.narration.sha256 -Output (Join-Path $dir $out) -EvidenceDirectory $ev -Crop $j.preset.avatar.crop
   Update @{output_path=$out;output_sha256=$v.output_sha256;stage='Validating'}
  }elseif($j.stage -eq 'Validating'){
   $path=Resolve-LFAvatarPath $dir $j.output_path

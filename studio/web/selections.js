@@ -1,5 +1,5 @@
 'use strict';
-function avatarEngineLabel(engine){return ({avatar_iv:'Avatar IV',avatar_iii:'Avatar III'})[engine?.type]||'Unknown';}
+function avatarEngineLabel(engine){return ({avatar_iv:'Avatar IV',avatar_iii:'Avatar III',avatar_v:'Avatar V','heygen-avatar-6-turbo':'Avatar VI Turbo','heygen-avatar-6':'Avatar VI Pro'})[engine?.type]||'Unknown';}
 function avatarCostKnown(c){return !!c&&Number.isFinite(c.minimum_usd)&&Number.isFinite(c.maximum_usd)&&c.minimum_usd>=0&&c.maximum_usd>=c.minimum_usd;}
 function avatarExpectedCost(r){
  const c=r.cost_estimate;
@@ -28,6 +28,8 @@ function renderSelectionReview(){
  const selected=s.slides.filter(r=>r.status==='narration selected').length;
  $('avatar-readiness').textContent=selected+' / '+s.slides.length+' required narration takes selected and valid';
  const avatar=s.avatar_preset?.avatar;
+ if($('engine-picker')?.open&&engineProject!==project.id)action(loadEngineSettings);
+ if(avatarPickerProject!==project.id){$('avatar-look-list').replaceChildren();$('avatar-look-status').textContent='Open or refresh to view your HeyGen avatar looks.';if($('avatar-picker').open)loadAvatarPicker();}
  $('avatar-configuration').textContent=avatar?'Avatar: '+avatar.name+' ('+avatar.id+') | Background RGB: '+avatar.background_rgb.join(', ')+' | Crop: '+avatar.crop.width+' x '+avatar.crop.height+' at '+avatar.crop.x+', '+avatar.crop.y+' | Selected narration is the final audio.':'Avatar configuration unavailable; review the project preset.';
  $('review-production').disabled=selectionBusy;
  $('authorization-status').textContent=d.authorization_status==='authorized'?'Avatar generation authorized — waiting for production worker':d.authorization_status==='stale'?'Avatar authorization stale — review and authorize again':d.authorization_status==='consumed'?'Avatar authorization already consumed — resubmission blocked':s.can_authorize?'NARRATION SELECTED — avatar generation not authorized':'Narration selections incomplete — avatar generation not authorized';
@@ -74,3 +76,59 @@ setInterval(async()=>{
  if(!project||stopped||$('selection-summary').hidden||selectionPolling||selectionBusy)return;
  selectionPolling=true;try{await loadSelectionReview();}catch(e){$('summary-warning').textContent=e.message;$('authorize-preview').disabled=true;$('confirm-avatars').disabled=true;}finally{selectionPolling=false;}
 },5000);
+
+let avatarPickerProject=null,avatarPickerBusy=false;
+function renderAvatarPicker(data){
+ const box=$('avatar-look-list');box.replaceChildren();
+ $('avatar-look-status').textContent=data.locked?'Avatar locked for this lecture because avatar production has been authorized.':'Choose one look for all slides in this lecture. No credits are used by choosing.';
+ for(const look of data.looks){
+  const b=document.createElement('button');b.type='button';b.className='secondary avatar-look-card';b.setAttribute('aria-pressed',String(look.id===data.selected_id));
+  b.disabled=data.locked||!look.selectable||look.id===data.selected_id;
+  if(look.preview){const image=document.createElement('img');image.src=look.preview;image.alt='';image.referrerPolicy='no-referrer';image.loading='lazy';image.onerror=()=>image.remove();b.append(image);}
+  const name=document.createElement('strong');name.textContent=look.name;b.append(name);
+  const desc=document.createElement('span');desc.textContent=look.id===data.selected_id?'Selected':!look.selectable?'Not compatible with current engine policy':look.type==='digital_twin'?'Digital twin':look.type==='photo_avatar'?'Photo avatar':look.type;b.append(desc);
+  b.onclick=()=>action(async()=>{
+   if(avatarPickerBusy||project?.id!==avatarPickerProject)return;
+   const cropNote=look.id==='3425dc336b42484f86f2cd3ff404a14c'?'The crop is calibrated for this digital twin. All five engines passed technical tests.':look.id==='f04bc24f9fd7480885c266c4f1d71f98'?'The original SKM-BLUE-7 crop is calibrated.':'This look uses the original crop; check a first-slide render before batching.'; if(!confirm('Use '+look.name+' for this lecture? Existing narration is preserved. '+cropNote))return;
+   avatarPickerBusy=true;
+   try{await save();const id=project.id,p=await request('/api/avatar-choice?id='+id,{version:project.version,look_id:look.id});if(project?.id!==id)return;renderProject(p);await loadAvatarPicker();if($('engine-picker').open)await loadEngineSettings();message('Avatar selected. Review the production summary before authorizing generation.');}
+   finally{avatarPickerBusy=false;}
+  });box.append(b);
+ }
+ if(!data.looks.length)box.textContent='No private avatar looks were returned by HeyGen.';
+}
+async function loadAvatarPicker(){
+ if(!project)return;
+ const id=project.id;avatarPickerProject=id;
+ $('avatar-look-status').textContent='Loading private HeyGen looks...';
+ try{const d=await request('/api/avatar-looks?id='+id,{});if(project?.id!==id)return;renderAvatarPicker(d);}
+ catch(e){if(project?.id===id){$('avatar-look-status').textContent=e.message;$('avatar-look-list').replaceChildren();}}
+}
+$('refresh-avatar-looks').onclick=()=>action(loadAvatarPicker);
+$('avatar-picker').ontoggle=()=>{if($('avatar-picker').open)action(loadAvatarPicker);};
+let engineProject=null, engineSettings=null;
+async function loadEngineSettings(){
+ if(!project)return;
+ const id=project.id,d=await request('/api/engine-settings?id='+id,{});
+ if(project?.id!==id)return;
+ engineProject=id;engineSettings=d;
+ const fill=(sel,value,inherit=false)=>{
+  sel.replaceChildren();
+  if(inherit)sel.add(new Option('Use lecture default',''));
+  for(const type of d.available)sel.add(new Option(avatarEngineLabel({type}),type));
+  sel.value=value||'';sel.disabled=d.locked;
+ };
+ fill($('engine-intro'),d.settings.intro);fill($('engine-body'),d.settings.body);
+ const list=$('engine-overrides');list.replaceChildren();
+ for(const slide of d.slides){const label=document.createElement('label');label.style.display='block';label.textContent='Slide '+slide.number+': '+slide.title+' ';const sel=document.createElement('select');sel.dataset.slide=slide.number;fill(sel,(d.settings.overrides||[]).find(o=>o.number===slide.number)?.engine,true);label.append(sel);list.append(label);}
+ $('engine-save').disabled=d.locked;
+ $('engine-status').textContent=d.locked?'Engine choices are locked for authorized production.':d.available.length===5?'All five engines validated for this look. Costs update after saving.':'Avatar III and IV available. Select the calibrated swomitra -- 1 look to use V and VI.';
+}
+$('engine-picker').ontoggle=()=>{if($('engine-picker').open)action(loadEngineSettings);};
+$('engine-refresh').onclick=()=>action(loadEngineSettings);
+$('engine-save').onclick=()=>action(async()=>{
+ if(!project||engineProject!==project.id||!engineSettings)return;
+ const id=project.id,settings={intro:$('engine-intro').value,body:$('engine-body').value,overrides:[...$('engine-overrides').querySelectorAll('select')].filter(s=>s.value).map(s=>({number:Number(s.dataset.slide),engine:s.value}))};
+ await save();const p=await request('/api/engine-choice?id='+id,{version:project.version,settings});
+ if(project?.id!==id)return;renderProject(p);await loadEngineSettings();await loadSelectionReview();message('Engine choices saved. Review the updated costs before authorizing.');
+});

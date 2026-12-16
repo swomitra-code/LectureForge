@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference='Stop'
+$ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'Authorization.psm1')
 Import-Module (Join-Path $PSScriptRoot 'HeyGenProvider.psm1')
 function Test-LFAvatarSameAsset($A,$B){
@@ -66,8 +66,9 @@ function Save-LFAvatarJob($Dir,$Job){$Job.updated_utc=[DateTime]::UtcNow.ToStrin
 function Assert-LFAvatarJobBinding($Snapshot,$Job,[switch]$Historical){
  # Historical verification compares the original inputs, never today's paid policy.
  if(-not $Historical){
-  Assert-LFAvatarEngine $Job.slide $Job.engine
-  Assert-LFAvatarEngine $Job.row.number $Job.row.engine
+  Assert-LFEngineShape $Job.slide $Job.engine
+  Assert-LFEngineShape $Job.row.number $Job.row.engine
+  if((ConvertTo-LFCanonicalJson $Job.engine) -ne (ConvertTo-LFCanonicalJson $Job.row.engine)){throw 'Job engine differs from immutable authorization.'}
  }
  if($Job.slide -ne $Job.row.number){throw 'Job slide metadata mismatch.'}
  $matches=@($Snapshot.slides|Where-Object number -eq $Job.slide)
@@ -77,7 +78,7 @@ function Assert-LFAvatarJobBinding($Snapshot,$Job,[switch]$Historical){
  if(-not $row -or $Job.take -ne $row.selected_take -or (ConvertTo-LFCanonicalJson $Job.row) -ne (ConvertTo-LFCanonicalJson $row) -or (ConvertTo-LFCanonicalJson $Job.preset) -ne (ConvertTo-LFCanonicalJson $Snapshot.avatar_preset)){throw 'Avatar job inputs do not match the immutable authorization.'}
 }
 function Assert-LFAvatarInputs($Root,$Id,$Dir,$Authorization){
- $a=Read-LFApproval $Dir $Authorization 'authorization';$supported=Get-LFAvatarPreset ([pscustomobject]@{preset=Get-LFPreset});if((ConvertTo-LFCanonicalJson $supported) -ne (ConvertTo-LFCanonicalJson $a.snapshot.avatar_preset)){throw 'Unsupported avatar preset. Use the proven Renewable Energy preset.'};$c=Get-LFSelectionInputs $Root $Id $Dir
+ $a=Read-LFApproval $Dir $Authorization 'authorization';Assert-LFSupportedAvatarPreset $a.snapshot.avatar_preset (Read-LFProject $Root $Id);$c=Get-LFSelectionInputs $Root $Id $Dir
  $selectionBinding=if($a.snapshot.PSObject.Properties.Name -contains 'selection_binding'){$a.snapshot.selection_binding}else{$a.binding_sha256}
  if(-not $c.snapshot.can_authorize -or $c.binding_sha256 -ne $selectionBinding){throw 'Authorization stale. Return to Review Selections.'};$a
 }
@@ -86,7 +87,7 @@ function Get-LFAvatarRecordedEngine($Job,$Snapshot){
  $row=@($Snapshot.slides|Where-Object number -eq $Job.slide)|Select-Object -First 1
  $known=@(foreach($e in @($Job.engine,$Job.row.engine,$row.engine,$Job.request.engine)){
   if($e){
-   if($e.type -notin @('avatar_iv','avatar_iii') -or (ConvertTo-LFCanonicalJson $e) -ne (ConvertTo-LFCanonicalJson @{type=$e.type})){throw 'Unrecognized recorded avatar engine.'}
+   if($e.type -notin @('avatar_iv','avatar_iii','avatar_v','heygen-avatar-6-turbo','heygen-avatar-6') -or (ConvertTo-LFCanonicalJson $e) -ne (ConvertTo-LFCanonicalJson @{type=$e.type})){throw 'Unrecognized recorded avatar engine.'}
    $e.type
   }
  })
@@ -118,7 +119,7 @@ function Assert-LFAvatarResumeAuthorization($Root,$Id,$Dir,$Job,$Current=$null){
  $a=Assert-LFAvatarArtifactAuthorization $Dir $j
  if($a.project_id -ne $Id -or $a.schema -notin @('lectureforge-avatar-authorization-1','lectureforge-avatar-replacement-authorization-1','lectureforge-avatar-resolution-authorization-1')){throw 'Unsupported authorization record.'}
  if($a.revoked -or $a.superseded_by -or $a.provider_jobs_submitted -gt 0 -or ($a.expires_utc -and [DateTimeOffset]::Parse($a.expires_utc) -le [DateTimeOffset]::UtcNow)){throw 'Authorization is revoked, expired, submitted or superseded.'}
- if((ConvertTo-LFCanonicalJson (Get-LFAvatarPreset ([pscustomobject]@{preset=Get-LFPreset}))) -ne (ConvertTo-LFCanonicalJson $a.snapshot.avatar_preset)){throw 'Unsupported avatar preset.'}
+ Assert-LFSupportedAvatarPreset $a.snapshot.avatar_preset (Read-LFProject $Root $Id)
  if(-not $Current){$Current=Get-LFSelectionInputs $Root $Id $Dir}
  $binding=if($a.snapshot.selection_binding){$a.snapshot.selection_binding}else{$a.binding_sha256}
  if(-not $Current.snapshot.can_authorize -or $binding -ne $Current.binding_sha256){throw 'Authorization stale. Reauthorize Current Selection is required.'}
@@ -281,6 +282,7 @@ function Get-LFAvatarStatus($Root,$Id){
   $q=Read-LFAvatarQueue $dir;$jobs=@(foreach($jid in $q.jobs){Read-LFAvatarJob $dir $jid})
   $latest=$q.batches|Select-Object -Last 1;$active=@($jobs|Group-Object slide|ForEach-Object {$_.Group|Select-Object -Last 1}|Sort-Object slide)
   # Eligibility is read-only; confirmation repeats every check under this same lock.
+  foreach($j in $active){$j|Add-Member NoteProperty can_retry_submission (Test-LFAvatarSubmissionRetry $j) -Force}
   $resumeCurrent=$null
   foreach($j in $active){
    if($j.stage -eq 'Exception' -and $j.exception_kind -eq 'stale authorization'){
@@ -296,6 +298,44 @@ function Get-LFAvatarStatus($Root,$Id){
   }
   $stale=$false;if($latest){$a=Read-LFApproval $dir $latest.authorization 'authorization';$p=Get-Content -Raw (Join-Path $dir 'project.json')|ConvertFrom-Json;$n=Read-LFNarrationFile $dir;$intent=if($n.PSObject.Properties.Name -contains 'intent_revision'){$n.intent_revision}else{0};$stale=($p.version -ne $a.snapshot.project_revision -or $intent -ne $a.snapshot.intent_revision)}
   @{stale=$stale;paused=$q.paused;authorization=if($latest){$latest.authorization}else{$null};jobs=$active;historical_jobs=@($jobs|Where-Object {$_.id -notin $active.id});authorized=$active.Count;ready=@($active|Where-Object stage -eq 'Avatar Ready').Count;exceptions=@($active|Where-Object stage -eq 'Exception').Count;queued=@($active|Where-Object stage -eq 'Queued').Count;provider_processing=@($active|Where-Object {$_.submission_intent -and -not $_.provider_terminal}).Count;provider_calls=($jobs|Measure-Object provider_calls -Sum).Sum}
+ }
+}
+function Test-LFAvatarSubmissionRetry($Job){
+ $Job.stage -eq 'Exception' -and $Job.submission_intent -is [bool] -and -not $Job.submission_intent -and
+ -not ($Job.video_id -or $Job.provider_status -or $Job.provider_terminal -or $Job.lease -or $Job.recovery -or
+       $Job.existing_submission_id -or $Job.raw_path -or $Job.output_path -or $Job.validation -or $Job.row.reusable_avatar) -and
+ $Job.history.Count -ge 2 -and $Job.history[-1] -eq 'Queued' -and 'Submitting to HeyGen' -notin $Job.history -and
+ $Job.exception_kind -eq 'local validation' -and $Job.error -match '^HeyGen request failed \(HTTP \d+\)\. No automatic submission retry\.$'
+}
+function Retry-LFAvatarSubmissions($Root,$Id,$Authorization,$Jobs,$Confirm){
+ if($Confirm -isnot [bool] -or -not $Confirm){throw 'Explicit paid submission confirmation is required.'}
+ $ids=@($Jobs)
+ if(-not $ids.Count -or ($ids | Select-Object -Unique).Count -ne $ids.Count){throw 'Select distinct jobs to retry.'}
+ Invoke-LFNarrationLock $Root $Id {param($dir)
+  $queue=Read-LFAvatarQueue $dir
+  $latest=$queue.batches|Select-Object -Last 1
+  if(-not $latest -or $latest.authorization -ne $Authorization){throw 'Authorization changed. Refresh the dashboard.'}
+  $approved=Assert-LFAvatarInputs $Root $Id $dir $Authorization
+  $all=@(foreach($key in $queue.jobs){Read-LFAvatarJob $dir $key})
+  $selected=@(foreach($key in $ids){
+   $job=@($all|Where-Object id -eq $key)[0]
+   if(-not $job -or $job.authorization -ne $Authorization -or -not (Test-LFAvatarSubmissionRetry $job)){throw 'A selected job is no longer eligible. Refresh the dashboard.'}
+   Assert-LFAvatarJobBinding $approved.snapshot $job
+   $null=Assert-LFAvatarArtifactAuthorization $dir $job
+   foreach($other in $all){
+    if($other.id -ne $job.id -and ($other.submission_intent -or $other.video_id -or $other.stage -eq 'Queued' -or $other.id -in $ids) -and (Test-LFAvatarSameAsset $other $job)){
+     throw 'Another matching job may have reached HeyGen. Reconcile it before retrying.'
+    }
+   }
+   $job
+  })
+  foreach($job in $selected){
+   $job|Add-Member NoteProperty submission_retries (@($job.submission_retries | Where-Object {$_})+@([pscustomobject]@{utc=[DateTime]::UtcNow.ToString('o');error=$job.error;exception_kind=$job.exception_kind})) -Force
+   $job.stage='Queued';$job.history+=@('SubmissionRetryConfirmed','Queued')
+   $job.error=$null;$job.exception_kind=$null;$job.next_poll_utc=$null
+   Save-LFAvatarJob $dir $job
+  }
+  @{queued=$selected.Count}
  }
 }
 function Set-LFAvatarPause($Root,$Id,[bool]$Paused){Invoke-LFNarrationLock $Root $Id {param($dir) $q=Read-LFAvatarQueue $dir;$q.paused=$Paused;Write-LFJson (Join-Path $dir 'avatar-queue.json') $q}}

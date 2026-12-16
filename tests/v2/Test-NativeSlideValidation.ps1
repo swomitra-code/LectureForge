@@ -24,6 +24,17 @@ $metadata=Edit-Package metadata-order {
 }
 Check 'OOXML relationship ordering and package metadata changes pass' (CompareNative $metadata).unchanged
 
+$bom=Edit-Package utf8-bom {
+ param($z)
+ foreach($entry in @($z.Entries|Where-Object {$_.FullName -match '^ppt/(presentation\.xml|_rels/presentation\.xml\.rels|slides/slide\d+\.xml|slides/_rels/slide\d+\.xml\.rels)$'})){
+  $name=$entry.FullName;$reader=[IO.StreamReader]::new($entry.Open())
+  try{$xml=$reader.ReadToEnd()}finally{$reader.Dispose()}
+  $entry.Delete();$replacement=$z.CreateEntry($name);$writer=[IO.StreamWriter]::new($replacement.Open(),[Text.UTF8Encoding]::new($true))
+  try{$writer.Write($xml)}finally{$writer.Dispose()}
+ }
+}
+Check 'UTF-8 BOM on slide and relationship parts preserves native objects' (CompareNative $bom).unchanged
+
 $renumber=Edit-Package relationship-renumber {
  param($z);[xml]$s=Read-EntryXml $z 'ppt/slides/slide2.xml';[xml]$r=Read-EntryXml $z 'ppt/slides/_rels/slide2.xml.rels'
  $ns=[Xml.XmlNamespaceManager]::new($s.NameTable);$ns.AddNamespace('r','http://schemas.openxmlformats.org/officeDocument/2006/relationships')

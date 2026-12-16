@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$RuntimeRoot,[int]$Port=8770,[Parameter(Mandatory=$true)][string]$Instance,[int]$WorkerPid)
+param([Parameter(Mandatory=$true)][string]$RuntimeRoot,[int]$Port=8770,[Parameter(Mandatory=$true)][string]$Instance,[int]$WorkerPid)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'RuntimeVersion.ps1')
 $backendRevision=Get-LFStudioRevision
@@ -8,6 +8,7 @@ Import-Module (Join-Path $PSScriptRoot 'Authorization.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AvatarProduction.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Assembly.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'SourceRefresh.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'AvatarPicker.psm1') -Force
 Add-Type -AssemblyName System.Web
 $root=Get-LFRoot $RuntimeRoot;$token=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$Port)
@@ -26,7 +27,7 @@ function Read-WorkerHeartbeat([string]$Path){
 }
 function Reply($Stream,[int]$Code,$Value,[string]$Type='application/json; charset=utf-8'){
  $bytes=if($Value -is [byte[]]){$Value}elseif($Type.StartsWith('application/json')){[Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 30 -Compress))}else{[Text.Encoding]::UTF8.GetBytes([string]$Value)}
- $header=[Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $Code OK`r`nContent-Type: $Type`r`nContent-Length: $($bytes.Length)`r`nConnection: close`r`nCache-Control: no-store`r`nX-Content-Type-Options: nosniff`r`nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'`r`n`r`n")
+ $header=[Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $Code OK`r`nContent-Type: $Type`r`nContent-Length: $($bytes.Length)`r`nConnection: close`r`nCache-Control: no-store`r`nX-Content-Type-Options: nosniff`r`nContent-Security-Policy: default-src 'self'; img-src 'self' https://resource2.heygen.ai https://files2.heygen.ai; frame-ancestors 'none'; base-uri 'none'`r`n`r`n")
  $Stream.Write($header,0,$header.Length);$Stream.Write($bytes,0,$bytes.Length)
 }
 function Send-Audio($Stream,[string]$Path,[string]$Range){
@@ -123,6 +124,9 @@ try{
    }elseif($method -eq 'POST' -and $path -eq '/api/avatar-recover'){
     $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
     Reply $stream 200 (Recover-LFAvatarVideo $root $query['id'] $data.job $data.url)
+   }elseif($method -eq 'POST' -and $path -eq '/api/avatar-retry-submission'){
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    Reply $stream 200 (Retry-LFAvatarSubmissions $root $query['id'] $data.authorization $data.jobs $data.confirm)
    }elseif($method -eq 'POST' -and $path -eq '/api/avatar-retry'){
     $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
     Repair-LFAvatarJob $root $query['id'] $data.job $data.action $data.video_id
@@ -203,6 +207,16 @@ try{
     $t=@($r.takes|Where-Object number -eq $n)|Select-Object -First 1;if(-not (Test-LFTake $dir $t)){throw 'Narration media hash mismatch or take unavailable.'}
     $file=Resolve-LFNarrationAsset $dir $t.asset.path
     Send-Audio $stream $file $headers['range']
+   }elseif($method -eq 'POST' -and $path -eq '/api/avatar-looks'){
+    Reply $stream 200 (Get-LFAvatarPicker $root $query['id'])
+   }elseif($method -eq 'POST' -and $path -eq '/api/avatar-choice'){
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    Reply $stream 200 (Set-LFProjectAvatar $root $query['id'] $data.version $data.look_id)
+   }elseif($method -eq 'POST' -and $path -eq '/api/engine-settings'){
+    Reply $stream 200 (Get-LFEngineSettings $root $query['id'])
+   }elseif($method -eq 'POST' -and $path -eq '/api/engine-choice'){
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    Reply $stream 200 (Set-LFEngineSettings $root $query['id'] $data.version $data.settings)
    }elseif($method -eq 'POST' -and $path -eq '/api/source-choose'){
     Reply $stream 200 (Start-LFSourceChoice $root)
    }elseif($method -eq 'GET' -and $path -eq '/api/source-choice'){

@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference='Stop'
+$ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'AvatarProduction.psm1')
 function Read-LFAssembly($Dir){$file=Join-Path $Dir 'assembly.json';if(Test-Path $file){Read-LFSharedJson $file}else{[pscustomobject]@{schema='lectureforge-assembly-1';current=$null;last_success=$null;history=@()}}}
 function Add-LFAssemblyEvent($Attempt,[string]$Stage,[int]$Slide=0,[string]$Message=''){
@@ -42,7 +42,7 @@ function Get-LFAssemblyInputs($Root,$Id,$Dir){
    if(-not (Test-Path $path) -or (Get-FileHash $path).Hash -ne $j.output_sha256 -or $j.validation.output_sha256 -ne $j.output_sha256){throw 'avatar missing or hash mismatch'}
    $override=@($placement.overrides|Where-Object slide -eq $s.number)|Select-Object -First 1
    $pos=if($override){$override.placement}elseif($s.placement_override){$s.placement_override}else{$p.preset.placement};Assert-LFPlacement $pos $p
-   $rows+=@{engine=$recordedEngine;engine_label=if($recordedEngine){if($recordedEngine.type -eq 'avatar_iv'){'Avatar IV'}else{'Avatar III'}}else{'Unknown (legacy)'};media_use='historical verified reuse';slide=$s.number;take=$s.selected_take;job=$j.id;authorization=$j.authorization;path=$path;sha256=$j.output_sha256;narration=$s.narration;preparation=$s.preparation;placement=$pos;validation=$j.validation}
+   $rows+=@{engine=$recordedEngine;engine_label=if($recordedEngine){Get-LFAvatarEngineLabel $recordedEngine}else{'Unknown (legacy)'};media_use='historical verified reuse';slide=$s.number;take=$s.selected_take;job=$j.id;authorization=$j.authorization;path=$path;sha256=$j.output_sha256;narration=$s.narration;preparation=$s.preparation;placement=$pos;validation=$j.validation}
   }catch{$errors+="Slide $($s.number) - $($_.Exception.Message)"}
  }
  if(-not $selection.snapshot.slides.Count){$errors+='No enabled slides.'}

@@ -1,6 +1,16 @@
 'use strict';
 let avatarBusy=false,avatarState=null,avatarShown=null,avatarReadinessSignature=null,replacementSummary=null,resolutionBusy=false;
 const avatarRecoveryDrafts=new Map();
+function avatarSubmissionRetryButton(id,authorization,jobs,label){
+ const button=document.createElement('button');button.className='secondary';button.textContent=label;
+ button.onclick=()=>action(async()=>{
+  if(project?.id!==id||!window.confirm(`Queue ${jobs.length} paid HeyGen generation(s) under the existing authorization? Slides ${jobs.map(j=>j.slide).join(', ')}.`))return;
+  button.disabled=true;
+  try{await request('/api/avatar-retry-submission?id='+id,{authorization,jobs:jobs.map(j=>j.id),confirm:true});}
+  finally{button.disabled=false;await loadAvatarStatus();}
+ });
+ return button;
+}
 async function loadAvatarStatus(){
  if(!project||stopped||avatarBusy||(document.activeElement&&$('avatar-jobs').contains(document.activeElement)&&document.activeElement.tagName==='INPUT'))return;avatarBusy=true;const id=project.id;
  try{
@@ -12,11 +22,13 @@ async function loadAvatarStatus(){
   $('pause-avatars').textContent=d.paused?'Resume Queue':'Pause Queue';
   const open=new Set([...$('avatar-jobs').querySelectorAll('details[open]')].map(x=>x.dataset.job));
   $('avatar-jobs').replaceChildren();
+  const retryable=d.jobs.filter(j=>j.can_retry_submission);
+  if(retryable.length>1)$('avatar-jobs').append(avatarSubmissionRetryButton(id,d.authorization,retryable,'Retry Eligible Submissions'));
   for(const j of d.jobs){
    const row=document.createElement('article'),title=document.createElement('h3');title.textContent=`Slide ${j.slide} — ${j.stage}${j.stage==='Avatar Ready'&&j.validation?.prepared_pause_seconds?` — ${j.validation.prepared_pause_seconds.toFixed(3)} s pause verified`:''}`;row.append(title);
    row.dataset.job=j.id;
    const engine=document.createElement('p');engine.className='avatar-engine';
-   engine.textContent=`Recorded job engine: ${(j.recorded_engine?avatarEngineLabel(j.recorded_engine):'Unknown (legacy)')} | Intended ${j.stage==='Exception'?'replacement':'selection'} engine: ${Number(j.slide)===1?'Avatar IV':'Avatar III'}`;
+   engine.textContent=`Recorded job engine: ${(j.recorded_engine?avatarEngineLabel(j.recorded_engine):'Unknown (legacy)')} | Intended ${j.stage==='Exception'?'replacement':'selection'} engine: ${avatarEngineLabel({type:project?.engine_selection?.overrides?.find(o=>Number(o.number)===Number(j.slide))?.engine||(Number(j.slide)===1?project?.engine_selection?.intro||'avatar_iv':project?.engine_selection?.body||'avatar_iii')})}`;
    const cost=document.createElement('p');cost.className='avatar-cost';cost.textContent=avatarExpectedCost({cost_estimate:j.cost_estimate,reusable_avatar:j.row.reusable_avatar});
    row.append(engine,cost);
    const details=document.createElement('details');details.dataset.job=j.id;details.open=open.has(j.id);const label=document.createElement('summary');label.textContent='View Details';const pre=document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent=JSON.stringify({take:j.take,engine:j.engine,cost_estimate:j.cost_estimate,authorization:j.authorization,job_id:j.video_id,narration_sha256:j.row.narration.sha256,output:j.output_path,placement:j.placement,validation:j.validation,error:j.error,history:j.history},null,2);details.append(label,pre);row.append(details);
@@ -25,6 +37,7 @@ async function loadAvatarStatus(){
     generate.onclick=()=>action(async()=>{generate.disabled=true;try{await request('/api/avatar-retry?id='+id,{job:j.id,action:'generate'});await loadAvatarStatus();}finally{generate.disabled=false;}});row.append(generate);
    }
    if(j.stage==='Exception'){
+    if(j.can_retry_submission)row.append(avatarSubmissionRetryButton(id,d.authorization,[j],'Retry Submission'));
     const recoverable=j.exception_kind==='existing submission'||(j.submission_intent&&!j.recovery&&j.provider_status!=='failed');
     const error=document.createElement('p');error.textContent=recoverable?'Existing HeyGen submission could not be linked automatically. Recover the existing video to continue.':j.error;row.append(error);
     if(recoverable){

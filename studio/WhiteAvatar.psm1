@@ -30,7 +30,8 @@ function New-V2WhiteAvatar {
         [Parameter(Mandatory=$true)][string]$Narration,
         [Parameter(Mandatory=$true)][string]$NarrationSha256,
         [Parameter(Mandatory=$true)][string]$Output,
-        [Parameter(Mandatory=$true)][string]$EvidenceDirectory
+        [Parameter(Mandatory=$true)][string]$EvidenceDirectory,
+        $Crop=@{x=870;y=70;width=640;height=560}
     )
     $avatarAsset=Get-V2Asset $Avatar;$narrationAsset=Get-V2Asset $Narration
     if($avatarAsset.sha256 -ne $AvatarSha256 -or $narrationAsset.sha256 -ne $NarrationSha256){throw 'Explicit avatar/narration hash mismatch.'}
@@ -49,7 +50,8 @@ function New-V2WhiteAvatar {
     # Avatar input 0 is VIDEO ONLY. Explicit authoritative narration is input 1.
     # Restore the unmodified source alpha after RGB despill, including the bottom edge.
     # The legacy torso_fade_pixels preset metadata is not applied by this compositor.
-    $filter='[0:v]crop=640:560:870:70,format=rgba,split[c][a];[a]alphaextract[alpha];[c]despill=type=green:mix=0.35:expand=0:alpha=0[rgb];[rgb][alpha]alphamerge,tpad=stop_mode=clone:stop_duration=1[fg];color=c=white:s=640x560:r=25[bg];[bg][fg]overlay=format=auto,scale=in_range=pc:out_range=tv,format=yuv420p[v]'
+    if($Crop.width -ne 640 -or $Crop.height -ne 560 -or $Crop.x -notin @(640,870) -or $Crop.y -notin @(70,150) -or ($Crop.x -eq 640 -and $Crop.y -ne 150) -or ($Crop.x -eq 870 -and $Crop.y -ne 70)){throw 'Unverified avatar crop.'}
+    $filter='[0:v]crop=640:560:'+$Crop.x+':'+$Crop.y+',format=rgba,split[c][a];[a]alphaextract[alpha];[c]despill=type=green:mix=0.35:expand=0:alpha=0[rgb];[rgb][alpha]alphamerge,tpad=stop_mode=clone:stop_duration=1[fg];color=c=white:s=640x560:r=25[bg];[bg][fg]overlay=format=auto,scale=in_range=pc:out_range=tv,format=yuv420p[v]'
     $args=@('-n','-v','error','-threads','2','-c:v','libvpx-vp9','-i',$avatarAsset.path,'-i',$narrationAsset.path,'-filter_complex_threads','1','-filter_complex',$filter,'-map','[v]','-map','1:a:0','-c:v','libx264','-threads','2','-preset','medium','-crf','18','-color_range','tv','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-c:a','aac','-b:a','192k','-ar','48000','-ac','2','-t',$time,'-movflags','+faststart',$out)
     & ffmpeg @args
     if($LASTEXITCODE -ne 0){throw 'White-avatar composition failed.'}
