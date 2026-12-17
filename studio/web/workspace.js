@@ -20,25 +20,15 @@ const studioStageNames={prepare:'Prepare',narration:'Narration',avatars:'Avatars
 function studioCache(id){try{return JSON.parse(studioRead('lectureforge-library:'+id)||'{}');}catch{return {};}}
 function studioOpenedProject(id){studioStore('lectureforge-recent:'+id,String(Date.now()));}
 function studioDecorateProjectCard(button,p){
- const cached=studioCache(p.id),mode=p.output_mode||cached.mode||'avatar',group=studioRead('lectureforge-group:'+p.id)||'';
+ const cached=studioCache(p.id),mode=p.output_mode||cached.mode||'avatar',group=libraryProjectGroup(p);
  const title=document.createElement('strong');title.textContent=p.name;
  const info=document.createElement('small');info.textContent=[group,p.slides+' slides',mode==='voice'?'Voice-only':'Avatar + narration'].filter(Boolean).join(' · ');
  const state=document.createElement('span');state.className='library-card-status';state.textContent=cached.status?'Last checked: '+cached.status:'Open to check progress';
  const task=document.createElement('span');task.className='library-card-action';task.textContent=cached.next?'Continue to '+studioStageNames[cached.next]:'Open lecture';
  if(cached.progress!==undefined){const progress=document.createElement('progress');progress.max=100;progress.value=cached.progress;progress.setAttribute('aria-label','Last checked workflow stage progress');button.append(title,info,state,progress,task);}else button.append(title,info,state,task);
 }
-function studioRenderLibrary(){
- const term=$('lecture-search').value.trim().toLowerCase(),format=$('lecture-format-filter').value,sort=$('lecture-sort').value;
- const items=projects.filter(p=>[p.name,studioRead('lectureforge-group:'+p.id)||''].join(' ').toLowerCase().includes(term)&&(format==='all'||(p.output_mode||studioCache(p.id).mode||'avatar')===format));
- const groupOf=p=>studioRead('lectureforge-group:'+p.id)||'Uncategorized';
- items.sort((a,b)=>sort==='course'?groupOf(a).localeCompare(groupOf(b))||a.name.localeCompare(b.name):sort==='name'?a.name.localeCompare(b.name):sort==='modified'?(Date.parse(b.modified_utc)||0)-(Date.parse(a.modified_utc)||0)||a.name.localeCompare(b.name):(Number(studioRead('lectureforge-recent:'+b.id))||0)-(Number(studioRead('lectureforge-recent:'+a.id))||0)||a.name.localeCompare(b.name));
- const list=$('project-list');list.replaceChildren();studioText('library-count',items.length+' of '+projects.length+' lectures');
- let lastGroup=null;for(const p of items){if(sort==='course'&&groupOf(p)!==lastGroup){lastGroup=groupOf(p);const heading=document.createElement('h3');heading.className='library-group-heading';heading.textContent=lastGroup;list.append(heading);}const b=document.createElement('button');b.type='button';b.className='secondary library-card';studioDecorateProjectCard(b,p);b.onclick=()=>action(async()=>{const cache=studioCache(p.id);if(studioSteps.includes(cache.next))studioStore(studioStageKey(p.id),cache.next);studioProjectId=null;await openProject(p.id);});list.append(b);}
- if(!items.length){const empty=document.createElement('p');empty.className='muted';empty.textContent=projects.length?'No lectures match your search.':'No saved lectures yet. Create a lecture from a PowerPoint.';list.append(empty);}
-}
-for(const id of ['lecture-search','lecture-sort','lecture-format-filter'])$(id).addEventListener(id==='lecture-search'?'input':'change',studioRenderLibrary);
 $('cancel-new').onclick=()=>{if(sourceBusy)return;$('new-form').hidden=true;$('projects').hidden=false;};
-$('lecture-group').onclick=()=>{if(!project)return;const group=window.prompt('Course or module (optional, remembered on this browser)',studioRead('lectureforge-group:'+project.id)||'');if(group!==null){studioStore('lectureforge-group:'+project.id,group.trim().slice(0,100));message('Course / module label saved on this browser.');}};
+
 
 function studioUpdateMode(){const banner=$('studio-mode-banner');banner.hidden=!offlineQA;$('narration-qa-help').hidden=!offlineQA;if(!offlineQA)return;for(const id of ['generate','narration-test','authorize-preview','confirm-avatars','create-recording','retry-assembly','refresh-avatar-looks']){const button=$(id);button.disabled=true;button.title='Disabled in isolated real-file QA.';}}
 function studioOutputMode(p=project){return p?.output_mode==='voice'||(!p?.output_mode&&studioRead('lectureforge-output:'+p?.id)==='voice')?'voice':'avatar';}

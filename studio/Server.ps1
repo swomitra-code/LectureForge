@@ -9,6 +9,7 @@ Import-Module (Join-Path $PSScriptRoot 'AvatarProduction.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Assembly.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'SourceRefresh.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AvatarPicker.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'LibraryFolders.psm1') -Force
 Add-Type -AssemblyName System.Web
 $root=Get-LFRoot $RuntimeRoot;$offlineQA=Test-Path (Join-Path $root 'offline-qa.json');if($offlineQA){Remove-Item Env:ELEVENLABS_API_KEY,Env:HEYGEN_API_KEY -ErrorAction SilentlyContinue};$token=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$Port)
@@ -84,13 +85,16 @@ try{
    $stream.ReadTimeout=15000
    $body=New-Object byte[] ([int]$size);$read=0
    while($read -lt $size){$got=$stream.Read($body,$read,[int]$size-$read);if($got -le 0){throw 'Incomplete upload.'};$read+=$got}
-   if($offlineQA -and $method -eq 'POST' -and $path -notin @('/api/source-choose','/api/new-source','/api/new','/api/save','/api/workflow-mode','/api/thumbnails','/api/source-compare','/api/source-reload','/api/source-folder','/api/folder','/api/selection-review','/api/selection-change','/api/narration-select','/api/narration-restore','/api/engine-settings','/api/engine-choice','/api/assembly-placement','/api/output-choose','/api/stop')){throw 'Offline QA: paid media generation, provider access, and final assembly are disabled. Use the production Studio for those operations.'}
+   if($offlineQA -and $method -eq 'POST' -and $path -notin @('/api/source-choose','/api/new-source','/api/new','/api/save','/api/workflow-mode','/api/library-folders','/api/thumbnails','/api/source-compare','/api/source-reload','/api/source-folder','/api/folder','/api/selection-review','/api/selection-change','/api/narration-select','/api/narration-restore','/api/engine-settings','/api/engine-choice','/api/assembly-placement','/api/output-choose','/api/stop')){throw 'Offline QA: paid media generation, provider access, and final assembly are disabled. Use the production Studio for those operations.'}
    if($method -eq 'GET' -and $path -eq '/api/health'){
     $beatFile=Join-Path $root "$Instance.worker.json"
     $beat=if(Test-Path $beatFile){Read-WorkerHeartbeat $beatFile}else{[pscustomobject]@{stage='starting';utc=[DateTime]::UtcNow.ToString('o')}}
     Reply $stream 200 @{instance=$Instance;ready=($beat.stage -in @('idle','working') -and ([DateTime]::UtcNow-[DateTimeOffset]::Parse($beat.utc).UtcDateTime).TotalSeconds -lt 5);worker=$beat.stage;milestone='E';api_version=2;backend_revision=$backendRevision}
    }elseif($method -eq 'GET' -and $path -eq '/api/bootstrap'){
-    Reply $stream 200 @{token=$token;root=(Join-Path $root 'Projects');presets=@(Get-LFPreset);projects=@(Get-LFProjects $root);offline_qa=$offlineQA;milestone='E';api_version=2}
+    Reply $stream 200 @{token=$token;root=(Join-Path $root 'Projects');presets=@(Get-LFPreset);projects=@(Get-LFProjects $root);library=(Get-LFLibrary $root);offline_qa=$offlineQA;milestone='E';api_version=2}
+   }elseif($method -eq 'POST' -and $path -eq '/api/library-folders'){
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    Reply $stream 200 (Update-LFLibrary $root $data)
    }elseif($method -eq 'GET' -and $path -eq '/api/project'){
     Reply $stream 200 (Read-LFProject $root $query['id'])
    }elseif($method -eq 'GET' -and $path -eq '/api/assembly-ready'){
@@ -252,7 +256,7 @@ try{
     Reply $stream 200 (Open-LFProjectLocation $root $query['id'] project)
    }elseif($method -eq 'POST' -and $path -eq '/api/stop'){
     $stopping=$true;Reply $stream 200 @{stopped=$true}
-   }elseif($method -eq 'GET' -and $path -in @('/','/studio.js','/source.js','/studio.css','/selections.js','/avatars.js','/assembly.js','/workspace.js','/lectureforge-mark.png','/lectureforge-hero.webp','/favicon.ico')){
+   }elseif($method -eq 'GET' -and $path -in @('/','/studio.js','/source.js','/studio.css','/selections.js','/avatars.js','/assembly.js','/workspace.js','/library.js','/lectureforge-mark.png','/lectureforge-hero.webp','/favicon.ico')){
     $file=if($path -eq '/'){'index.html'}else{$path.TrimStart('/')};$type=if($file.EndsWith('.js')){'text/javascript'}elseif($file.EndsWith('.css')){'text/css'}elseif($file.EndsWith('.png')){'image/png'}elseif($file.EndsWith('.webp')){'image/webp'}elseif($file.EndsWith('.ico')){'image/x-icon'}else{'text/html; charset=utf-8'}
     Reply $stream 200 ([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot "web/$file"))) $type
    }else{Reply $stream 404 @{error='This action is not available in Milestone E.'}}
