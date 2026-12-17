@@ -244,7 +244,7 @@ try{
     Reply $stream 200 (Open-LFProjectLocation $root $query['id'] project)
    }elseif($method -eq 'POST' -and $path -eq '/api/stop'){
     $stopping=$true;Reply $stream 200 @{stopped=$true}
-   }elseif($method -eq 'GET' -and $path -in @('/','/studio.js','/source.js','/studio.css','/selections.js','/avatars.js','/assembly.js')){
+   }elseif($method -eq 'GET' -and $path -in @('/','/studio.js','/source.js','/studio.css','/selections.js','/avatars.js','/assembly.js','/workspace.js')){
     $file=if($path -eq '/'){'index.html'}else{$path.TrimStart('/')};$type=if($file.EndsWith('.js')){'text/javascript'}elseif($file.EndsWith('.css')){'text/css'}else{'text/html; charset=utf-8'}
     Reply $stream 200 ([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot "web/$file"))) $type
    }else{Reply $stream 404 @{error='This action is not available in Milestone E.'}}

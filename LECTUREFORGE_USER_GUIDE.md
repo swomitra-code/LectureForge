@@ -7,6 +7,19 @@ FFmpeg/FFprobe, and the `ELEVENLABS_API_KEY` and `HEYGEN_API_KEY` Windows enviro
 variables must already be configured. LectureForge checks presence without showing
 keys. Keep API keys out of scripts, lecture files, and browser fields.
 
+## Workspace navigation (UI redesign branch)
+
+Use the five-stage sidebar to move freely between Prepare, Narration, Avatars,
+Production and Assemble. Studio remembers your most recently viewed stage and
+slide in this browser. Click the slide thumbnails or filter slides by selection
+status, then choose the preferred take. Optional auto-advance moves to the next
+slide only after a selection is saved. Edit this script opens the existing editor
+for that slide; save changes before generating replacement takes. Ctrl+S invokes
+Save Changes. Technical avatar settings and placement remain expandable. Production
+filters isolate exceptions; the existing local retry and paid authorization rules
+are unchanged. The placement rectangle is a guide: verify the real avatar crop in
+PowerPoint. See studio/WORKSPACE_UI.md for isolated QA and preview instructions.
+
 ## Quick start
 
 1. Double-click **LectureForge.cmd** in the LectureForge folder. The Studio opens

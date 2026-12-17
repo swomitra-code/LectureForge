@@ -16,8 +16,7 @@ async function loadSelectionReview(restore=false){
  selectionReview=d;selectionProjectId=id;
  if(restore){
   $('selection-summary').hidden=false;
-  $('review-panel').hidden=!!d.saved&&d.saved.phase!=='narration';
-  if(d.saved?.phase==='narration'&&d.saved.slide){reviewNumber=d.saved.slide;$('review-panel').hidden=false;renderReview();}
+  if(typeof studioRestoreReview==='function')studioRestoreReview();else {$('review-panel').hidden=!!d.saved&&d.saved.phase!=='narration';if(d.saved?.phase==='narration'&&d.saved.slide){reviewNumber=d.saved.slide;$('review-panel').hidden=false;renderReview();}}
  }
  renderSelectionReview();
 }
@@ -40,7 +39,7 @@ function renderSelectionReview(){
   const cells=[`Slide ${r.number} — ${r.title}`,r.selected_take?`Take ${r.selected_take}`:'Missing',r.narration?`${r.narration.duration_seconds.toFixed(3)} s`:'—',r.preparation?.post_speech_silence_seconds?`${r.preparation.post_speech_silence_seconds.toFixed(3)} s prepared pause`:'None',r.status+' | '+avatarCostLabel(r),r.reusable_avatar?'Reusable approved asset · 0 new jobs':r.narration?'1 new job':'Blocked'];
   for(const text of cells){const td=document.createElement('td');td.textContent=text;tr.append(td);}
   const td=document.createElement('td'),change=document.createElement('button');change.className='secondary';change.textContent='CHANGE';change.setAttribute('aria-label',`Change Slide ${r.number} narration`);change.onclick=()=>action(async()=>{
-   await save();await request('/api/selection-change?id='+project.id,{slide:r.number});await loadNarration();reviewNumber=r.number;$('selection-summary').hidden=false;$('review-panel').hidden=false;renderReview();$('review-panel').scrollIntoView({block:'start'});
+   await save();await request('/api/selection-change?id='+project.id,{slide:r.number});await loadNarration();reviewNumber=r.number;$('selection-summary').hidden=false;$('review-panel').hidden=false;renderReview();if(typeof studioNavigate==='function')studioNavigate('narration');$('review-panel').scrollIntoView({block:'start'});
   });td.append(change);tr.append(td);$('selection-rows').append(tr);
  }
  $('selection-cost').textContent=`${s.slides.length} enabled slides · ${s.expected_new_provider_jobs} NEW HeyGen jobs expected · ${s.reusable_avatars} reusable approved avatars`;
@@ -59,7 +58,7 @@ function renderSelectionReview(){
 async function reviewSelections(){
  await save();await loadSelectionReview();
  await request('/api/selection-review?id='+project.id,{expected:selectionReview.current.binding_sha256,phase:'review'});
- await loadSelectionReview();$('review-panel').hidden=true;$('selection-summary').hidden=false;$('selection-summary').scrollIntoView({block:'start'});
+ await loadSelectionReview();$('review-panel').hidden=true;$('selection-summary').hidden=false;if(typeof studioNavigate==='function')studioNavigate('avatars');$('selection-summary').scrollIntoView({block:'start'});
 }
 $('review-selections').onclick=$('review-production').onclick=()=>action(reviewSelections);
 $('authorize-preview').onclick=()=>action(async()=>{
@@ -69,7 +68,7 @@ $('authorize-preview').onclick=()=>action(async()=>{
 $('confirm-avatars').onclick=()=>action(async()=>{
  if(selectionBusy)return;selectionBusy=true;renderSelectionReview();
  const id=project.id,reviewId=selectionReview.review.id;
- try{await request('/api/avatar-authorize?id='+id,{confirm:true,review_id:reviewId,expected:reviewId});await loadSelectionReview();if(typeof loadAvatarStatus==='function')await loadAvatarStatus();message('Avatar generation authorized — waiting for production worker. Background production will now begin.');}finally{selectionBusy=false;renderSelectionReview();}
+ try{await request('/api/avatar-authorize?id='+id,{confirm:true,review_id:reviewId,expected:reviewId});await loadSelectionReview();if(typeof loadAvatarStatus==='function')await loadAvatarStatus();if(typeof studioNavigate==='function')studioNavigate('production');message('Avatar generation authorized — waiting for production worker. Background production will now begin.');}finally{selectionBusy=false;renderSelectionReview();}
 });
 $('cancel-confirmation').onclick=()=>action(reviewSelections);
 setInterval(async()=>{

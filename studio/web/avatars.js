@@ -1,5 +1,5 @@
 'use strict';
-let avatarBusy=false,avatarState=null,avatarShown=null,avatarReadinessSignature=null,replacementSummary=null,resolutionBusy=false;
+let avatarViewProject=null,avatarRowsSignature='';let avatarBusy=false,avatarState=null,avatarShown=null,avatarReadinessSignature=null,replacementSummary=null,resolutionBusy=false;
 const avatarRecoveryDrafts=new Map();
 function avatarSubmissionRetryButton(id,authorization,jobs,label){
  const button=document.createElement('button');button.className='secondary';button.textContent=label;
@@ -14,19 +14,19 @@ function avatarSubmissionRetryButton(id,authorization,jobs,label){
 async function loadAvatarStatus(){
  if(!project||stopped||avatarBusy||(document.activeElement&&$('avatar-jobs').contains(document.activeElement)&&document.activeElement.tagName==='INPUT'))return;avatarBusy=true;const id=project.id;
  try{
-  const d=await request('/api/avatar-status?id='+id);if(project?.id!==id)return;avatarState=d;
+  const d=await request('/api/avatar-status?id='+id);if(project?.id!==id)return;avatarState=d;avatarViewProject=id;
   const signature=JSON.stringify([id,d.authorization,d.ready,d.exceptions,d.jobs.map(j=>[j.id,j.stage])]);
   if(signature!==avatarReadinessSignature&&typeof assemblyReady!=='undefined'&&assemblyReady&&assemblyProject===id){await checkAssembly(false);avatarReadinessSignature=signature;}
-  $('avatar-dashboard').hidden=!d.authorized;if(!d.authorized)return;if(avatarShown!==d.authorization){avatarShown=d.authorization;$('selection-summary').hidden=false;$('review-panel').hidden=true;$('avatar-dashboard').scrollIntoView({block:'start'});}
+  $('avatar-dashboard').hidden=!d.authorized;if(!d.authorized){avatarRowsSignature='';return;}if(avatarShown!==d.authorization){avatarShown=d.authorization;$('selection-summary').hidden=false;if(typeof studioNavigate!=='function'){$('review-panel').hidden=true;$('avatar-dashboard').scrollIntoView({block:'start'});}}
   $('avatar-summary').textContent=`${d.authorized} authorized · ${d.ready} Avatar Ready · ${d.provider_processing} provider processing · ${d.queued} queued · ${d.exceptions} exceptions${d.paused?' · Queue paused':''}`;
   $('pause-avatars').textContent=d.paused?'Resume Queue':'Pause Queue';
-  const open=new Set([...$('avatar-jobs').querySelectorAll('details[open]')].map(x=>x.dataset.job));
+  const rowsSignature=JSON.stringify([id,d]);if(typeof studioFilterJobs==='function'&&rowsSignature===avatarRowsSignature)return;avatarRowsSignature=rowsSignature;const open=new Set([...$('avatar-jobs').querySelectorAll('details[open]')].map(x=>x.dataset.job));
   $('avatar-jobs').replaceChildren();
   const retryable=d.jobs.filter(j=>j.can_retry_submission);
   if(retryable.length>1)$('avatar-jobs').append(avatarSubmissionRetryButton(id,d.authorization,retryable,'Retry Eligible Submissions'));
   for(const j of d.jobs){
    const row=document.createElement('article'),title=document.createElement('h3');title.textContent=`Slide ${j.slide} — ${j.stage}${j.stage==='Avatar Ready'&&j.validation?.prepared_pause_seconds?` — ${j.validation.prepared_pause_seconds.toFixed(3)} s pause verified`:''}`;row.append(title);
-   row.dataset.job=j.id;
+   row.dataset.job=j.id;row.dataset.state=j.stage==='Exception'?'exception':j.stage==='Avatar Ready'?'ready':'active';
    const engine=document.createElement('p');engine.className='avatar-engine';
    engine.textContent=`Recorded job engine: ${(j.recorded_engine?avatarEngineLabel(j.recorded_engine):'Unknown (legacy)')} | Intended ${j.stage==='Exception'?'replacement':'selection'} engine: ${avatarEngineLabel({type:project?.engine_selection?.overrides?.find(o=>Number(o.number)===Number(j.slide))?.engine||(Number(j.slide)===1?project?.engine_selection?.intro||'avatar_iv':project?.engine_selection?.body||'avatar_iii')})}`;
    const cost=document.createElement('p');cost.className='avatar-cost';cost.textContent=avatarExpectedCost({cost_estimate:j.cost_estimate,reusable_avatar:j.row.reusable_avatar});
