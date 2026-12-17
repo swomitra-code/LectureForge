@@ -1,4 +1,4 @@
-param([string]$InstallRoot=(Join-Path $env:LOCALAPPDATA 'Programs\LectureForgeFaculty'),[switch]$NoShortcut)
+﻿param([string]$InstallRoot=(Join-Path $env:LOCALAPPDATA 'Programs\LectureForgeFaculty'),[switch]$NoShortcut)
 $ErrorActionPreference='Stop'
 $InstallRoot=[IO.Path]::GetFullPath($InstallRoot).TrimEnd('\')
 $programs=Join-Path $env:LOCALAPPDATA 'Programs'
@@ -8,7 +8,7 @@ if($isTest -and !$NoShortcut){throw 'Test installation requires -NoShortcut.'}
 $manifest=Get-Content (Join-Path $PSScriptRoot 'release.json') -Raw|ConvertFrom-Json
 if($manifest.schema -ne 'lectureforge-faculty-release-1' -or $manifest.version -notmatch '^\d+\.\d+\.\d+(?:-[a-z0-9-]+)?$'){throw 'Invalid release manifest.'}
 $payload=Join-Path $PSScriptRoot 'payload'
-$required=@('Start-Faculty.ps1','Start-LectureForge.ps1','faculty\Profiles.psm1','studio\Server.ps1','studio\Worker.ps1','studio\Production.psm1','studio\Narration.psm1','studio\Assembly.psm1','studio\AvatarProduction.psm1','studio\web\index.html','studio\web\studio.js','studio\web\faculty.js','studio\web\studio.css','studio\presets\renewable-energy.json','release-version.json')
+$required=@('Start-Faculty.ps1','Start-LectureForge.ps1','faculty\Profiles.psm1','faculty\Readiness.psm1','studio\Server.ps1','studio\Worker.ps1','studio\Production.psm1','studio\Narration.psm1','studio\Assembly.psm1','studio\AvatarProduction.psm1','studio\web\index.html','studio\web\studio.js','studio\web\faculty.js','studio\web\studio.css','studio\presets\renewable-energy.json','release-version.json')
 $entries=@($manifest.files|ForEach-Object path)
 foreach($needed in $required){if($needed -notin $entries){throw ('Incomplete release manifest; required file missing: '+$needed)}}
 function Verify-Payload([string]$root){
@@ -41,3 +41,4 @@ Write-Host 'Existing LectureForge and faculty data are not overwritten. Updates 
 if(!$isTest){Write-Host 'Open LectureForge Faculty from the desktop.'}
 if(!$([Type]::GetTypeFromProgID('PowerPoint.Application'))){Write-Warning 'Desktop PowerPoint is missing. Install licensed desktop PowerPoint before creating lectures.'}
 if(!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe -ErrorAction SilentlyContinue)){Write-Warning 'Install FFmpeg (ffmpeg and ffprobe) and add it to PATH before opening Studio.'}
+

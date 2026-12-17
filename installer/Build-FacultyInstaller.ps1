@@ -1,11 +1,11 @@
-param([string]$Output='C:\LF-Version1-QA',[string]$Version='1.0.0-rc2')
+﻿param([string]$Output='C:\LF-Version1-QA',[string]$Version='1.0.0-rc4')
 $ErrorActionPreference='Stop'
 if($Version -notmatch '^\d+\.\d+\.\d+(?:-[a-z0-9-]+)?$'){throw 'Invalid version.'}
 $source=Split-Path $PSScriptRoot
 $stage=Join-Path $Output ('stage-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($stage)
 try{
- $files=@('Start-Faculty.ps1','Start-LectureForge.ps1','faculty\Profiles.psm1')
+ $files=@('Start-Faculty.ps1','Start-LectureForge.ps1','faculty\Profiles.psm1','faculty\Readiness.psm1')
  $files+=@(Get-ChildItem (Join-Path $source 'studio') -File | Where-Object {$_.Extension -in '.ps1','.psm1' -and $_.Name -ne 'Invoke-Phase2A.ps1'} | ForEach-Object {'studio\'+$_.Name})
  $files+=@(Get-ChildItem (Join-Path $source 'studio\web') -File | Where-Object {$_.Extension -in '.js','.html','.css','.ico','.png','.webp'} | ForEach-Object {'studio\web\'+$_.Name})
  $files+=@(Get-ChildItem (Join-Path $source 'studio\presets') -File -Filter *.json | ForEach-Object {'studio\presets\'+$_.Name})
@@ -26,3 +26,6 @@ try{
  Get-Item $zip|Select-Object FullName,Length
  Get-FileHash $zip -Algorithm SHA256
 }finally{Remove-Item -LiteralPath $stage -Recurse -Force}
+
+
+
