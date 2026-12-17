@@ -10,7 +10,7 @@ Import-Module (Join-Path $PSScriptRoot 'Assembly.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'SourceRefresh.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AvatarPicker.psm1') -Force
 Add-Type -AssemblyName System.Web
-$root=Get-LFRoot $RuntimeRoot;$token=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
+$root=Get-LFRoot $RuntimeRoot;$offlineQA=Test-Path (Join-Path $root 'offline-qa.json');if($offlineQA){Remove-Item Env:ELEVENLABS_API_KEY,Env:HEYGEN_API_KEY -ErrorAction SilentlyContinue};$token=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$Port)
 $stopping=$false
 function Read-WorkerHeartbeat([string]$Path){
@@ -84,12 +84,13 @@ try{
    $stream.ReadTimeout=15000
    $body=New-Object byte[] ([int]$size);$read=0
    while($read -lt $size){$got=$stream.Read($body,$read,[int]$size-$read);if($got -le 0){throw 'Incomplete upload.'};$read+=$got}
+   if($offlineQA -and $method -eq 'POST' -and $path -notin @('/api/source-choose','/api/new-source','/api/new','/api/save','/api/thumbnails','/api/source-compare','/api/source-reload','/api/source-folder','/api/folder','/api/selection-review','/api/selection-change','/api/narration-select','/api/narration-restore','/api/engine-settings','/api/engine-choice','/api/assembly-placement','/api/output-choose','/api/stop')){throw 'Offline QA: paid media generation, provider access, and final assembly are disabled. Use the production Studio for those operations.'}
    if($method -eq 'GET' -and $path -eq '/api/health'){
     $beatFile=Join-Path $root "$Instance.worker.json"
     $beat=if(Test-Path $beatFile){Read-WorkerHeartbeat $beatFile}else{[pscustomobject]@{stage='starting';utc=[DateTime]::UtcNow.ToString('o')}}
     Reply $stream 200 @{instance=$Instance;ready=($beat.stage -in @('idle','working') -and ([DateTime]::UtcNow-[DateTimeOffset]::Parse($beat.utc).UtcDateTime).TotalSeconds -lt 5);worker=$beat.stage;milestone='E';api_version=2;backend_revision=$backendRevision}
    }elseif($method -eq 'GET' -and $path -eq '/api/bootstrap'){
-    Reply $stream 200 @{token=$token;root=(Join-Path $root 'Projects');presets=@(Get-LFPreset);projects=@(Get-LFProjects $root);milestone='E';api_version=2}
+    Reply $stream 200 @{token=$token;root=(Join-Path $root 'Projects');presets=@(Get-LFPreset);projects=@(Get-LFProjects $root);offline_qa=$offlineQA;milestone='E';api_version=2}
    }elseif($method -eq 'GET' -and $path -eq '/api/project'){
     Reply $stream 200 (Read-LFProject $root $query['id'])
    }elseif($method -eq 'GET' -and $path -eq '/api/assembly-ready'){
@@ -191,10 +192,15 @@ try{
     Retry-LFNarration $root $query['id'] $data.revision $data.take
     Reply $stream 200 (Get-LFNarration $root $query['id'])
    }elseif($method -eq 'POST' -and $path -eq '/api/thumbnails'){
-    $null=Read-LFProject $root $query['id'];$dir=Get-LFProjectPath $root $query['id']
-    [void][IO.Directory]::CreateDirectory((Join-Path $dir 'thumbs'))
-    Write-LFJson (Join-Path $dir 'thumbs/request.json') @{requested=$true}
+    $null=Read-LFProject $root $query['id'];$data=if($body.Length){[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json}else{@{}}
+    Invoke-LFProjectLock $root $query['id'] {param($dir)
+     [void][IO.Directory]::CreateDirectory((Join-Path $dir 'thumbs'));$status=Join-Path $dir 'thumbs/status.json'
+     if($data.retry -eq $true -and (Test-Path $status) -and (Read-LFSharedJson $status).state -eq 'exception'){Remove-Item -LiteralPath $status -Force}
+     Write-LFJson (Join-Path $dir 'thumbs/request.json') @{requested=$true}
+    }
     Reply $stream 200 @{queued=$true}
+   }elseif($method -eq 'GET' -and $path -eq '/api/thumbnail-status'){
+    $dir=Get-LFProjectPath $root $query['id'];$status=Join-Path $dir 'thumbs/status.json';Reply $stream 200 $(if(Test-Path $status){Read-LFSharedJson $status}else{@{state='pending'}})
    }elseif($method -eq 'GET' -and $path -eq '/api/thumbnail'){
     $dir=Get-LFProjectPath $root $query['id'];$n=[int]$query['slide']
     if($n -lt 1 -or $n -gt 500){throw 'Invalid slide.'}

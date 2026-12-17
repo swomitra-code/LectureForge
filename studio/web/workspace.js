@@ -7,6 +7,7 @@ function studioStore(key,value){try{if(localStorage.getItem(key)!==value)localSt
 function studioRead(key){try{return localStorage.getItem(key);}catch{return null;}}
 function studioText(id,value){const element=$(id);if(element&&element.textContent!==value)element.textContent=value;}
 function studioDecorateProjectCard(button,p){const title=document.createElement('strong');title.textContent=p.name;const info=document.createElement('small');const last=studioRead(studioStageKey(p.id));info.textContent=p.slides+' slides'+(studioSteps.includes(last)?' · Last viewed: '+last:'');button.replaceChildren(title,info);}
+function studioUpdateMode(){const banner=$('studio-mode-banner');banner.hidden=!offlineQA;if(!offlineQA)return;for(const id of ['generate','narration-test','authorize-preview','confirm-avatars','create-recording','retry-assembly','refresh-avatar-looks']){const button=$(id);button.disabled=true;button.title='Disabled in isolated real-file QA.';}}
 function studioStageKey(id){return 'lectureforge-workspace-stage:'+id;}
 function studioSlideKey(id){return 'lectureforge-workspace-slide:'+id;}
 function studioNavigate(stage,{scroll=true,persist=true}={}){
@@ -83,8 +84,10 @@ function studioFilterJobs(){
   const state=row.dataset.state;row.hidden=filter==='exceptions'?state!=='exception':filter==='ready'?state!=='ready':filter==='active'?state==='ready'||state==='exception':false;
  }
 }
+let previewStatusBusy=false;
+async function studioPreviewStatus(){if(!project||stopped||studioStage!=='narration'||previewStatusBusy)return;previewStatusBusy=true;const id=project.id;try{const status=await request('/api/thumbnail-status?id='+id);if(project?.id!==id)return;const element=$('studio-preview-error');element.hidden=status.state!=='exception';if(!element.hidden)element.textContent='Slide previews could not be exported. Your imported PowerPoint and script edits are safe. If PowerPoint is busy, try Refresh previews when it is available. '+(status.error||'');}catch{}finally{previewStatusBusy=false;}}
 function studioRefresh(){
- if(!project||stopped||$('project').hidden)return;
+ studioUpdateMode();if(!project||stopped||$('project').hidden)return;
  if(studioProjectId!==project.id){studioProjectRendered();return;}
  const enabled=project.slides.filter(s=>s.enabled), withScripts=enabled.filter(s=>s.script?.trim()).length;
  const selected=enabled.filter(s=>studioSlideState(s)==='selected').length;
@@ -126,5 +129,5 @@ document.addEventListener('keydown',event=>{
  if(event.key==='ArrowLeft'&&!$('previous').disabled){event.preventDefault();$('previous').click();}
  if(event.key==='ArrowRight'&&!$('next').disabled){event.preventDefault();$('next').click();}
 });
-setInterval(studioRefresh,800);
+setInterval(studioRefresh,800);setInterval(studioPreviewStatus,3000);
 studioRefresh();

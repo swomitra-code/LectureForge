@@ -1,15 +1,24 @@
-param([string]$RuntimeRoot=(Join-Path $env:LOCALAPPDATA 'LectureForge'),[ValidateRange(1024,65535)][int]$Port=8770,[switch]$NoBrowser)
+param([string]$RuntimeRoot=(Join-Path $env:LOCALAPPDATA 'LectureForge'),[ValidateRange(1024,65535)][int]$Port=8770,[switch]$NoBrowser,[switch]$OfflineQA)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'studio/RuntimeVersion.ps1')
 $backendRevision=Get-LFStudioRevision
 Import-Module (Join-Path $PSScriptRoot 'studio/Production.psm1') -Force
+$qaRoot=Join-Path $env:LOCALAPPDATA 'LectureForge-UI-QA'
+if($OfflineQA){
+ if($PSBoundParameters.ContainsKey('RuntimeRoot') -and [IO.Path]::GetFullPath($RuntimeRoot) -ne [IO.Path]::GetFullPath($qaRoot)){throw 'Offline QA uses its dedicated runtime only.'}
+ if($PSBoundParameters.ContainsKey('Port') -and $Port -ne 8871){throw 'Offline QA uses port 8871 only.'}
+ $RuntimeRoot=$qaRoot;$Port=8871;Remove-Item Env:ELEVENLABS_API_KEY,Env:HEYGEN_API_KEY -ErrorAction SilentlyContinue
+}
 $root=Get-LFRoot $RuntimeRoot
+$qaMarker=Join-Path $root 'offline-qa.json'
+if(-not $OfflineQA -and (([IO.Path]::GetFullPath($root) -eq [IO.Path]::GetFullPath($qaRoot)) -or (Test-Path $qaMarker))){throw 'Use -OfflineQA for this dedicated QA runtime.'}
 # Loopback control traffic must not use a machine-configured outbound proxy.
 [Net.WebRequest]::DefaultWebProxy=$null
 function Check($Condition,[string]$Label){if(-not $Condition){throw "$Label unavailable. Correct the prerequisite and run Start-LectureForge.ps1 again."};Write-Host ([char]0x2713+' '+$Label) -ForegroundColor Green}
 try{
+ if($OfflineQA){Write-Host 'Offline QA: provider generation and assembly disabled';[void][IO.Directory]::CreateDirectory($root);Write-LFJson $qaMarker @{offline=$true};Write-LFJson (Join-Path $root 'avatar-policy.json') @{provider_calls_enabled=$false;max_concurrent_videos=1}}else{
  Check (-not [string]::IsNullOrWhiteSpace($env:ELEVENLABS_API_KEY)) 'ElevenLabs API key found'
- Check (-not [string]::IsNullOrWhiteSpace($env:HEYGEN_API_KEY)) 'HeyGen API key found'
+ Check (-not [string]::IsNullOrWhiteSpace($env:HEYGEN_API_KEY)) 'HeyGen API key found'}
  Check ($null -ne [Type]::GetTypeFromProgID('PowerPoint.Application')) 'PowerPoint found'
  Check ($null -ne (Get-Command ffmpeg -ErrorAction SilentlyContinue) -and $null -ne (Get-Command ffprobe -ErrorAction SilentlyContinue)) 'FFmpeg found'
  [void][IO.Directory]::CreateDirectory((Join-Path $root 'Projects'))

@@ -6,6 +6,7 @@ Import-Module (Join-Path $PSScriptRoot 'AvatarProduction.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Assembly.psm1') -Force
 $assemblyChild=$null
 $root=Get-LFRoot $RuntimeRoot
+$offlineQA=Test-Path (Join-Path $root 'offline-qa.json');if($offlineQA){Remove-Item Env:ELEVENLABS_API_KEY,Env:HEYGEN_API_KEY -ErrorAction SilentlyContinue}
 $stop=Join-Path $root "$Instance.stop"
 $heartbeat=Join-Path $root "$Instance.worker.json"
 $avatarChildren=@()
@@ -18,7 +19,7 @@ try{
    if($owner.instance -eq $Instance -and -not (Get-Process -Id $owner.server_pid -ErrorAction SilentlyContinue)){break}
   }
   if($assemblyChild -and $assemblyChild.HasExited){$assemblyChild=$null}
-  if(-not $assemblyChild -and -not $child){
+  if(-not $offlineQA -and -not $assemblyChild -and -not $child){
    $at=Start-LFAssemblyTask $root
    if($at){
     $args='-NoProfile -ExecutionPolicy Bypass -File "'+(Join-Path $PSScriptRoot 'Invoke-Assembly.ps1')+'" -RuntimeRoot "'+$root+'" -Id '+$at.id+' -Attempt '+$at.attempt
@@ -28,6 +29,7 @@ try{
    }
   }
   $avatarChildren=@($avatarChildren|Where-Object {-not $_.HasExited})
+  if(-not $offlineQA){
   foreach($project in Get-LFProjects $root){try{Start-LFAvatarBatch $root $project.id}catch{[Console]::Error.WriteLine('Avatar authorization exception for project '+$project.id+': '+$_.Exception.Message)}}
   $avatarChildren=@(Invoke-LFAvatarWorkerFill $root $Instance $avatarChildren {
    param($next)
@@ -35,6 +37,7 @@ try{
    $log=Join-Path (Get-LFProjectPath $root $next.id) ('a/'+$next.job+'/run-'+[guid]::NewGuid().ToString('N').Substring(0,8))
    Start-Process (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -PassThru -RedirectStandardOutput ($log+'.log') -RedirectStandardError ($log+'.err') -ArgumentList $args
   })
+  }
   if($child -and $child.HasExited){
    if($task -and $task.ContainsKey('attempt')){
     Invoke-LFNarrationLock $root $task.id {param($dir)
@@ -45,7 +48,7 @@ try{
    $child=$null;$task=$null
   }
   if(-not $child -and -not $assemblyChild){
-   $task=Get-LFNextNarration $root
+   $task=if($offlineQA){$null}else{Get-LFNextNarration $root}
    if($task -and -not $task.busy){
     $args='-NoProfile -ExecutionPolicy Bypass -File "'+(Join-Path $PSScriptRoot 'Invoke-NarrationTake.ps1')+'" -RuntimeRoot "'+$root+'" -Id '+$task.id+' -Revision '+$task.revision+' -Take '+$task.take+' -Attempt '+$task.attempt
     $child=Start-Process (Join-Path $PSHOME 'powershell.exe') -PassThru -ArgumentList $args
@@ -66,7 +69,7 @@ try{
     }
    }
   }
-  Write-LFJson $heartbeat @{instance=$Instance;pid=$PID;stage=if($child -or $assemblyChild -or $avatarChildren.Count){'working'}else{'idle'};milestone='E';max_concurrent_videos=(Get-LFAvatarConcurrency $root);avatar_executors=$avatarChildren.Count;provider_actions_enabled=$true;utc=[DateTime]::UtcNow.ToString('o')}
+  Write-LFJson $heartbeat @{instance=$Instance;pid=$PID;stage=if($child -or $assemblyChild -or $avatarChildren.Count){'working'}else{'idle'};milestone='E';max_concurrent_videos=(Get-LFAvatarConcurrency $root);avatar_executors=$avatarChildren.Count;provider_actions_enabled=(-not $offlineQA);utc=[DateTime]::UtcNow.ToString('o')}
   Start-Sleep -Milliseconds 500
  }
 }finally{

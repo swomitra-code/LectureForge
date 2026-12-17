@@ -9,7 +9,7 @@ const ctx=vm.createContext({$:get,console,setTimeout:fn=>fn(),project:{id:'fixtu
  request:async(url,body)=>{calls.push({url,body});if(error)throw Error(error);if(url==='/api/source-choose')return {choice:'token'};if(url.startsWith('/api/source-choice'))return selection;
   if(url.startsWith('/api/source-compare'))return answer;
   if(url.startsWith('/api/source-reload'))return {project:{id:'fixture',source:{external_path:answer.path,sha256:'new'}},message:'Source reloaded. Assets preserved.'};
-  if(url==='/api/new-source')return {id:'imported',source:{external_path:selection.path}};
+  if(url==='/api/new-source')return {id:'imported',source:{external_path:selection.path}};if(url==='/api/thumbnails?id=imported')return {queued:true};
   if(url.startsWith('/api/source-folder'))return {message:'Opened Windows Explorer: C:\\Slides\\source.pptx'};
   throw Error('Unexpected endpoint '+url);
  }});
@@ -42,7 +42,7 @@ function comparison(compatible=true){return {path:selection.path,old:{sha256:'OL
  const count=calls.length;selection={state:'cancelled'};await get('choose-source').onclick();assert.equal(calls.slice(count).some(c=>c.url.startsWith('/api/source-compare')),false);
  error='Source missing. Use Choose Different Source PowerPoint.';await get('source-folder').onclick();assert.match(get('message').textContent,/Choose Different/);error=null;
  selection={state:'selected',path:'C:\\Slides\\moved.pptx'};await get('choose-import-source').onclick();get('name').value='New lecture';get('preset').value='renewable-energy';await run('createSourceLecture()');
- assert.equal(calls.at(-1).url,'/api/new-source');assert.equal(calls.at(-1).body.choice,'token');assert.equal(ctx.project.source.external_path,selection.path);
+ assert.equal(calls.at(-2).url,'/api/new-source');assert.equal(calls.at(-2).body.choice,'token');assert.equal(calls.at(-1).url,'/api/thumbnails?id=imported');assert.match(get('message').textContent,/Lecture created. Slide previews are preparing/);assert.equal(ctx.project.source.external_path,selection.path);
  assert.equal(calls.some(c=>/avatar-authorize|narration-generate|avatar-retry|source-remap/.test(c.url)),false);
  console.log('PASS: reload comparison/confirmation/cancel, incompatibility, legacy picker, native import, folder feedback; zero paid actions');
 })().catch(e=>{console.error(e);process.exitCode=1;});
