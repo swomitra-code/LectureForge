@@ -43,6 +43,32 @@ PowerPoint. See studio/WORKSPACE_UI.md for isolated QA and preview instructions.
 12. In PowerPoint, use **Record** to add cursor, laser pointer, ink, and teaching emphasis.
 13. Export your final lecture from PowerPoint.
 
+## Regenerate one take or assemble narration only
+
+In Narration, each generated audio candidate has **Regenerate**. Confirm one
+ElevenLabs generation for that take only; other takes and prior audio bytes are
+retained. If that slot was selected, the selection is cleared so you can listen
+to the replacement and approve it explicitly. A failed replacement can restore
+the previous audio without another provider call; listen and select it again.
+
+For a lecture without a presenter video, select the approved narration for each
+enabled slide and choose **Assemble voice-only** in Narration. Alternatively,
+choose **Voice-only narration** under Output type in Assemble. The output
+choice is remembered per project in this browser. Avatar generation and video
+readiness are not required. Existing separately authorized provider jobs are
+not cancelled. Select **Create voice-only PowerPoint** to create a separate
+*_VOICE_ONLY.pptx derivative. It embeds the exact approved MP3 or prepared WAV
+on each enabled slide, with automatic playback on entry and stop on leaving
+the slide; the audio object is off-slide, so content remains unobstructed.
+Disabled slides receive no new audio. Slide transitions and timing remain as
+in your source; advance manually or use PowerPoint's recording/export workflow.
+
+The original source, approved takes, existing avatar assets and prior published
+decks remain intact. Slides with existing media are blocked rather than risking
+ambiguous playback. Choose Avatar + narration to return to the standard workflow.
+The isolated QA preview permits readiness checks but intentionally blocks real
+generation and final assembly. Native PowerPoint voice-only assembly must pass
+the desktop fixture test before promotion.
 ## Reload an edited source PowerPoint
 
 Use **Open Source Folder** to find the external PPTX. Edit it in PowerPoint, save

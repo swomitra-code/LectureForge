@@ -25,6 +25,7 @@ function studioNavigate(stage,{scroll=true,persist=true}={}){
   $('review-panel').hidden=false;
   if(narration)renderReview();
  }
+ if(stage==='assemble')action(async()=>{await loadAssembly();await checkAssembly();});
  if(scroll)window.scrollTo({top:0,behavior:'instant'});
  studioRefresh();
 }
@@ -105,7 +106,7 @@ function studioRefresh(){
  const assembly=typeof assemblyProject!=='undefined'&&assemblyProject===project.id?assemblyState:null;
  studioText('step-assemble',assembly?.current?.stage==='Complete'?'Recording ready':assembly?.current?.stage==='Exception'?'Needs attention':assembly?.current?.stage||'Recording PowerPoint');
  if(studioStage==='narration')studioSlides();
- if(studioStage==='production')studioFilterJobs();if(studioStage==='assemble')studioPlacementPreview();
+ if(studioStage==='production')studioFilterJobs();if(studioStage==='assemble'&&assemblyMode()==='avatar')studioPlacementPreview();
 }
 function studioTakeSelected(number){
  if(project&&studioStage==='narration'&&reviewNumber===number&&$('studio-auto-next').checked&&!$('next').disabled)$('next').click();
@@ -119,6 +120,7 @@ function studioRestoreReview(){
 for(const button of document.querySelectorAll('[data-step],[data-go]'))button.addEventListener('click',()=>studioNavigate(button.dataset.step||button.dataset.go));
 $('studio-edit-script').addEventListener('click',()=>{if(!project)return;const number=reviewNumber;studioNavigate('prepare',{scroll:false});$('studio-script-editor').open=true;const row=[...$('slides').children].find(r=>Number(r.dataset.number)===number);if(row){row.scrollIntoView({block:'center'});row.querySelector('.script')?.focus({preventScroll:true});}});$('studio-slide-filter').addEventListener('change',studioSlides);for(const id of ['placement-slide','placement-left','placement-top','placement-width'])$(id).addEventListener('input',studioPlacementPreview);
 $('studio-job-filter').addEventListener('change',studioFilterJobs);
+$('assemble-voice').addEventListener('click',()=>action(async()=>{await save();if(!project)return;await loadAssembly();if($('assembly-mode').disabled){message('An assembly is already active.',true);return;}$('assembly-mode').value='voice';await $('assembly-mode').onchange();studioNavigate('assemble');}));
 $('studio-next-review').addEventListener('click',()=>{if(!$('next').disabled)$('next').click();studioRefresh();});
 $('studio-auto-next').checked=studioRead('lectureforge-auto-next')==='true';
 $('studio-auto-next').addEventListener('change',()=>studioStore('lectureforge-auto-next',String($('studio-auto-next').checked)));

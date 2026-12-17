@@ -29,7 +29,7 @@ function Read-RecordingPackageXml($Archive,[string]$Name) {
     try{[xml]$reader.ReadToEnd()}finally{$reader.Dispose()}
 }
 
-function Test-V2RecordingPackage([string]$OutputPath,[string]$ApprovedVideoSha256,[string]$EvidenceDirectory,[int]$SlideNumber=1) {
+function Test-V2RecordingPackage([string]$OutputPath,[string]$ApprovedVideoSha256,[string]$EvidenceDirectory,[int]$SlideNumber=1,[ValidateSet('avatar','voice')][string]$Mode='avatar') {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive=[IO.Compression.ZipFile]::OpenRead($OutputPath)
     try {
@@ -45,7 +45,7 @@ function Test-V2RecordingPackage([string]$OutputPath,[string]$ApprovedVideoSha25
         $ns.AddNamespace('p','http://schemas.openxmlformats.org/presentationml/2006/main')
         $ns.AddNamespace('a','http://schemas.openxmlformats.org/drawingml/2006/main')
         $ns.AddNamespace('r','http://schemas.openxmlformats.org/officeDocument/2006/relationships')
-        $shapeName='LectureForge_White_Avatar_Slide'+$SlideNumber.ToString('00')
+        $shapeName=$(if($Mode -eq 'voice'){'LectureForge_Narration_Slide'}else{'LectureForge_White_Avatar_Slide'})+$SlideNumber.ToString('00')
         $pictures=@($slideXml.SelectNodes("//p:pic[p:nvPicPr/p:cNvPr[@name='$shapeName']]",$ns))
         if($pictures.Count -ne 1){throw 'Expected one approved media picture node.'}
         $picture=$pictures[0]
@@ -54,7 +54,7 @@ function Test-V2RecordingPackage([string]$OutputPath,[string]$ApprovedVideoSha25
         $relationshipIds=@($picture.SelectNodes('.//@r:embed | .//@r:link',$ns) | ForEach-Object Value)
         $mediaTargets=@()
         foreach($relationship in $rels.DocumentElement.ChildNodes){
-            if($relationshipIds -contains $relationship.GetAttribute('Id') -and $relationship.GetAttribute('Type') -match '/(video|media)$'){
+            if($relationshipIds -contains $relationship.GetAttribute('Id') -and $relationship.GetAttribute('Type') -match $(if($Mode -eq 'voice'){'/(audio|media)$'}else{'/(video|media)$'})){
                 if($relationship.GetAttribute('TargetMode') -eq 'External'){throw 'Video relationship is external.'}
                 $uri=[Uri]::new([Uri]('http://package.invalid/'+$slidePart),$relationship.GetAttribute('Target'))
                 if($uri.Host -ne 'package.invalid'){throw 'Unexpected package target.'}
@@ -67,7 +67,8 @@ function Test-V2RecordingPackage([string]$OutputPath,[string]$ApprovedVideoSha25
         if($null -eq $entry){throw 'Referenced embedded media is missing.'}
         # Keep the leaf short: authorized attempt paths approach Windows MAX_PATH.
         $resolvedEvidence=[IO.Path]::GetFullPath($EvidenceDirectory)
-        $embedded=[IO.Path]::GetFullPath((Join-Path $resolvedEvidence 'embedded.mp4'))
+        $extension=[IO.Path]::GetExtension($mediaTargets[0]);if($Mode -eq 'voice' -and $extension -notin '.mp3','.wav'){throw 'Unexpected embedded audio format.'}
+        $embedded=[IO.Path]::GetFullPath((Join-Path $resolvedEvidence $(if($Mode -eq 'voice'){'embedded'+$extension}else{'embedded.mp4'})))
         if([IO.Path]::GetDirectoryName($embedded) -ne $resolvedEvidence.TrimEnd('\')){throw 'Extraction destination escaped its evidence directory.'}
         if($embedded.Length -ge 260){throw "Extraction path exceeds the Windows PowerShell limit; choose a shorter evidence directory: $embedded"}
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($embedded))
@@ -75,9 +76,15 @@ function Test-V2RecordingPackage([string]$OutputPath,[string]$ApprovedVideoSha25
         $inputStream=$entry.Open();$outputStream=$null
         try{$outputStream=[IO.File]::Open($embedded,[IO.FileMode]::CreateNew);$inputStream.CopyTo($outputStream)}finally{$inputStream.Dispose();if($outputStream){$outputStream.Dispose()}}
         $hash=(Get-V2Asset $embedded).sha256
-        if($hash -ne $ApprovedVideoSha256){throw 'Embedded video bytes differ from approved MP4.'}
+        if($hash -ne $ApprovedVideoSha256){throw 'Embedded media bytes differ from the approved asset.'}
     }finally{$archive.Dispose()}
     $embeddedProbe=Get-V2Probe $embedded
+    if($Mode -eq 'voice'){
+        if(@($embeddedProbe.streams|Where-Object codec_type -eq 'audio').Count -ne 1 -or @($embeddedProbe.streams|Where-Object codec_type -eq 'video').Count){throw 'Expected audio-only media.'}
+        & ffmpeg -v error -i $embedded -map '0:a:0' -f null NUL
+        if($LASTEXITCODE -ne 0){throw 'Embedded narration decode failed.'}
+        return [pscustomobject]@{embedded_part=$mediaTargets[0];embedded_audio_sha256=$hash;audio_stream_present=$true;embedded_full_decode_ok=$true}
+    }
     $audio=@($embeddedProbe.streams | Where-Object codec_type -eq 'audio')
     if($audio.Count -ne 1 -or $audio[0].codec_name -ne 'aac'){throw 'Expected approved AAC stream is missing.'}
     & ffmpeg -v error -i $embedded -map '0:v:0' -map '0:a:0' -f null NUL
@@ -261,7 +268,7 @@ function New-V2RecordingProof {
 
 Export-ModuleMember -Function New-V2RecordingProof,Test-V2RecordingPackage
 function New-V2RecordingBatch {
- param([string]$Source,[string]$SourceSha256,[string]$Output,[string]$EvidenceDirectory,[object[]]$Avatars,[scriptblock]$Progress)
+ param([string]$Source,[string]$SourceSha256,[string]$Output,[string]$EvidenceDirectory,[object[]]$Avatars,[scriptblock]$Progress,[ValidateSet('avatar','voice')][string]$Mode='avatar')
  $ErrorActionPreference='Stop'
  $sourceAsset=Get-V2Asset $Source
  if($sourceAsset.sha256 -ne $SourceSha256){throw 'Source PPTX hash mismatch.'}
@@ -273,7 +280,7 @@ function New-V2RecordingBatch {
  [IO.File]::Copy($sourceAsset.path,$outputPath,$false)
  if((Get-V2Asset $outputPath).sha256 -ne $SourceSha256){throw 'Derivative copy hash mismatch.'}
  $app=$null;$deck=$null;$wasRunning=@(Get-Process POWERPNT -ErrorAction SilentlyContinue).Count -gt 0
- $report=[ordered]@{source_sha256_before=$SourceSha256;source_sha256_after=$null;slide_count=$info.slide_count;avatar_count=$Avatars.Count;slides=@();save_calls=0;reopened=$false;passed=$false;provider_calls=0}
+ $report=[ordered]@{source_sha256_before=$SourceSha256;source_sha256_after=$null;slide_count=$info.slide_count;mode=$Mode;avatar_count=$(if($Mode -eq 'avatar'){$Avatars.Count}else{0});audio_count=$(if($Mode -eq 'voice'){$Avatars.Count}else{0});slides=@();save_calls=0;reopened=$false;passed=$false;provider_calls=0}
  $signatures=@{};$nativeSnapshots=@{};$renders=@{};$stage='Opening PowerPoint';$number=0
  try{
   for($n=1;$n -le $info.slide_count;$n++){$nativeSnapshots[$n]=Get-LFNativeSlideSnapshot $Source $n}
@@ -287,8 +294,19 @@ function New-V2RecordingBatch {
   }
   $done=0
   foreach($a in $Avatars){
-   $number=[int]$a.slide;$stage='Inserting avatars';$done++;& $Progress $stage $number
-   $p=$a.placement;$slide=$deck.Slides.Item($number)
+   $number=[int]$a.slide;$stage=if($Mode -eq 'voice'){'Inserting narration'}else{'Inserting avatars'};$done++;& $Progress $stage $number
+   $slide=$deck.Slides.Item($number)
+   if($Mode -eq 'voice'){
+    if((Get-V2Asset $a.path).sha256 -ne $a.sha256){throw 'Selected narration changed.'}
+    $m=$slide.Shapes.AddMediaObject2($a.path,$false,$true,($sw+12),0,24,24)
+    $m.Name='LectureForge_Narration_Slide'+$number.ToString('00');$m.Left=$sw+12;$m.Top=0
+    $m.AnimationSettings.Animate=-1;$m.AnimationSettings.PlaySettings.PlayOnEntry=-1
+    $m.AnimationSettings.PlaySettings.LoopUntilStopped=0;$m.AnimationSettings.PlaySettings.StopAfterSlides=1
+    $play=$null;for($i=1;$i -le $slide.TimeLine.MainSequence.Count;$i++){$effect=$slide.TimeLine.MainSequence.Item($i);if($effect.Shape.Id -eq $m.Id -and $effect.EffectType -eq 83){$play=$effect;break}}
+    if(-not $play){throw 'PowerPoint did not create a narration playback effect.'};$play.MoveTo(1);$play.Timing.TriggerType=2
+    continue
+   }
+   $p=$a.placement
    $m=$slide.Shapes.AddMediaObject2($a.path,$false,$true,($p.left*$sw),($p.top*$sh),($p.width*$sw),($p.height*$sh))
    $m.Name='LectureForge_White_Avatar_Slide'+$number.ToString('00');$m.LockAspectRatio=0
    $m.Left=$p.left*$sw;$m.Top=$p.top*$sh;$m.Width=$p.width*$sw;$m.Height=$p.height*$sh
@@ -304,9 +322,15 @@ function New-V2RecordingBatch {
    $number=$n;& $Progress $stage $n;$slide=$deck.Slides.Item($n);$exclude=-1
    $result=[ordered]@{slide=$n;produced=$map.ContainsKey($n);native_preserved=$false;native_render_identical=$false;com_signature_identical=$false}
    if($map.ContainsKey($n)){
-    $a=$map[$n];$p=$a.placement;$media=@($slide.Shapes|Where-Object Type -eq 16)
-    if($media.Count -ne 1 -or $media[0].Name -ne ('LectureForge_White_Avatar_Slide'+$n.ToString('00'))){throw "Slide $n expected exactly one named media object."}
+    $a=$map[$n];$p=if($Mode -eq 'avatar'){$a.placement}else{$null};$media=@($slide.Shapes|Where-Object Type -eq 16)
+    $expectedName=$(if($Mode -eq 'voice'){'LectureForge_Narration_Slide'}else{'LectureForge_White_Avatar_Slide'})+$n.ToString('00')
+    if($media.Count -ne 1 -or $media[0].Name -ne $expectedName){throw "Slide $n expected exactly one named media object."}
     $m=$media[0];$exclude=[int]$m.Id
+    if($Mode -eq 'voice'){
+     $auto=$false;for($i=1;$i -le $slide.TimeLine.MainSequence.Count;$i++){$effect=$slide.TimeLine.MainSequence.Item($i);if($effect.Shape.Id -eq $m.Id -and $effect.EffectType -eq 83 -and $effect.Timing.TriggerType -eq 2){$auto=$true}}
+     if(-not $auto -or $slide.TimeLine.MainSequence.Item(1).Shape.Id -ne $m.Id -or $m.AnimationSettings.PlaySettings.PlayOnEntry -ne -1 -or $m.AnimationSettings.PlaySettings.StopAfterSlides -ne 1 -or $m.AnimationSettings.PlaySettings.LoopUntilStopped -ne 0 -or $m.Left -lt $sw){throw "Slide $n narration autoplay, stop, or off-slide placement mismatch."}
+     $result.autoplay=$true;$result.audio_off_slide=$true
+    }else{
     foreach($key in 'left','top','width','height'){$scale=if($key -in 'left','width'){$sw}else{$sh};if([math]::Abs($m.$key-$p.$key*$scale) -gt .002){throw "Slide $n placement mismatch: $key"}}
     $auto=$false;for($i=1;$i -le $slide.TimeLine.MainSequence.Count;$i++){$effect=$slide.TimeLine.MainSequence.Item($i);if($effect.Shape.Id -eq $m.Id -and $effect.EffectType -eq 83 -and $effect.Timing.TriggerType -eq 2){$auto=$true}}
     if(-not $auto -or $m.AnimationSettings.PlaySettings.PlayOnEntry -ne -1 -or $m.Line.Visible -ne 0 -or $m.Shadow.Visible -ne 0){throw "Slide $n autoplay/border/shadow mismatch."}
@@ -314,12 +338,13 @@ function New-V2RecordingBatch {
     if([math]::Abs($m.Left-$left-1) -gt .002 -or [math]::Abs($m.Width-$width*.95) -gt .002){throw "Slide $n independent move/resize failed."}
     $m.Left=[single]$left;$m.Width=[single]$width;$m.Visible=0
     $result.independent_move_resize=$true;$result.autoplay=$true;$result.placement=$p
+    }
    }
    $result.com_signature_identical=((Get-RecordingSlideSignature $slide $exclude) -eq $signatures[$n])
-   $result.native_diff=Compare-LFNativeSlideSnapshot $nativeSnapshots[$n] (Get-LFNativeSlideSnapshot $outputPath $n)
+   $result.native_diff=Compare-LFNativeSlideSnapshot $nativeSnapshots[$n] (Get-LFNativeSlideSnapshot $outputPath $n -ExcludeNarration:($Mode -eq 'voice' -and $map.ContainsKey($n)))
    $result.native_preserved=$result.native_diff.unchanged
    $png=Join-Path $ev "c$n.png";$slide.Export($png,'PNG',1920,1080);$result.native_render_identical=((Get-V2Asset $png).sha256 -eq $renders[$n])
-   if($map.ContainsKey($n)){$m.Visible=-1}
+   if($map.ContainsKey($n) -and $Mode -eq 'avatar'){$m.Visible=-1}
    # PNG exports can differ at a few anti-aliased pixels across two renders of the
    # same open/save-normalized slide. Keep that signal as diagnostics; semantic
    # native OOXML objects and their referenced asset bytes are the safety gate.
@@ -332,8 +357,8 @@ function New-V2RecordingBatch {
   # The movement/visibility probes are in-memory only; never save validation changes.
   $deck.Saved=-1;$deck.Close();[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($deck);$deck=$null
   foreach($a in $Avatars){$number=[int]$a.slide;& $Progress 'Validating embedded media' $number
-   $package=Test-V2RecordingPackage $outputPath $a.sha256 (Join-Path $ev "s$number") $number
-   $row=$report.slides[$number-1];$row.package=$package;$row.narration_sha256=$a.narration.sha256;$row.preparation=$a.preparation
+   $package=Test-V2RecordingPackage $outputPath $a.sha256 (Join-Path $ev "s$number") $number -Mode $Mode
+   $row=$report.slides[$number-1];$row.package=$package;$row.narration_sha256=if($Mode -eq 'voice'){$a.sha256}else{$a.narration.sha256};$row.preparation=$a.preparation
   }
   $report.source_sha256_after=(Get-V2Asset $Source).sha256
   if($report.source_sha256_after -ne $SourceSha256){throw 'CANONICAL SOURCE HASH CHANGED'}

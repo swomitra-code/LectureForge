@@ -25,7 +25,7 @@ class Element {
    return fetch(new URL(url,base),options);
   }
   const p=await(await fetch(base+'/api/project?id='+fixture.id)).json();
-  const context=vm.createContext({document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>[]},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},fetch:transport,setInterval(){},URLSearchParams,confirm(){throw Error('Unexpected confirmation');}});
+  const context=vm.createContext({document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>[]},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},fetch:transport,setInterval(){},URLSearchParams,confirm(){return true;}});
   vm.runInContext(fs.readFileSync(path.join(repo,'studio/web/studio.js'),'utf8'),context);
   const run=code=>vm.runInContext(code,context);context.fixtureProject=p;
   run(`token=${JSON.stringify(boot.token)};project=fixtureProject`);await run('loadNarration()');

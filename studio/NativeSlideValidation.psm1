@@ -134,7 +134,7 @@ function ConvertTo-LFNativeXml($Node,$Relationships,$Archive,[string]$Part,[swit
  if(-not $children.Count){return $text+'/>'}
  $text+='>'+($children -join '')+'</{'+$Node.NamespaceURI+'}'+$Node.LocalName+'>';$text
 }
-function Get-LFNativeSlideSnapshot([string]$DeckPath,[int]$SlideNumber){
+function Get-LFNativeSlideSnapshot([string]$DeckPath,[int]$SlideNumber,[switch]$ExcludeNarration){
  Add-Type -AssemblyName System.IO.Compression.FileSystem
  $archive=[IO.Compression.ZipFile]::OpenRead($DeckPath)
  try{
@@ -154,6 +154,7 @@ function Get-LFNativeSlideSnapshot([string]$DeckPath,[int]$SlideNumber){
    $property=$node.SelectSingleNode('./p:nvSpPr/p:cNvPr | ./p:nvPicPr/p:cNvPr | ./p:nvGraphicFramePr/p:cNvPr | ./p:nvCxnSpPr/p:cNvPr | ./p:nvGrpSpPr/p:cNvPr',$ns)
    $id=if($property){[string]$property.id}else{'?'};$name=if($property){[string]$property.name}else{''}
    if($name -like 'LectureForge_White_Avatar_Slide*'){continue}
+   if($ExcludeNarration -and $name -eq ('LectureForge_Narration_Slide'+$SlideNumber.ToString('00'))){continue}
    $canonical=ConvertTo-LFNativeXml $node $rels $archive $part
    $objects+=@{id=$id;name=$name;kind=$node.LocalName;sha256=Get-LFBytesHash ([Text.Encoding]::UTF8.GetBytes($canonical));canonical=$canonical}
   }

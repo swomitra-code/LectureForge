@@ -11,14 +11,14 @@ try{
  try{$held=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$held=$true}
  if(-not $held){throw 'Another local PowerPoint assembly is active. Retry after it completes.'}
  Progress 'Preparing deck' 0
- $state=Get-LFAssemblyStatus $RuntimeRoot $Id;$manifest=Read-LFSharedJson (Join-Path $attemptDir 'input.json');$inputs=Get-LFAssemblyReadiness $RuntimeRoot $Id
+ $state=Get-LFAssemblyStatus $RuntimeRoot $Id;$manifest=Read-LFSharedJson (Join-Path $attemptDir 'input.json');$mode=if($manifest.mode -eq 'voice'){'voice'}else{'avatar'};$inputs=Get-LFAssemblyReadiness $RuntimeRoot $Id $mode
  if(-not $inputs.ready -or $inputs.binding -ne $state.current.binding -or (Get-LFTextHash (ConvertTo-LFCanonicalJson $manifest)) -ne $inputs.binding){throw 'Assembly inputs stale. Check readiness again.'}
  Progress 'Launching PowerPoint COM' 0
- $result=New-V2RecordingBatch -Source (Join-Path $dir 'source.pptx') -SourceSha256 $manifest.source_sha256 -Output (Join-Path $attemptDir 'deck.pptx') -EvidenceDirectory (Join-Path $attemptDir 'v') -Avatars $manifest.slides -Progress {param($stage,$slide) Progress $stage $slide}
+ $result=New-V2RecordingBatch -Source (Join-Path $dir 'source.pptx') -SourceSha256 $manifest.source_sha256 -Output (Join-Path $attemptDir 'deck.pptx') -EvidenceDirectory (Join-Path $attemptDir 'v') -Avatars $manifest.slides -Mode $mode -Progress {param($stage,$slide) Progress $stage $slide}
  if(-not $result.passed){throw 'Deck validation failed.'}
  # Recheck exact binding at publication. No long project lock during COM or decoding.
  Invoke-LFNarrationLock $RuntimeRoot $Id {param($d)
-  $now=Get-LFAssemblyInputs $RuntimeRoot $Id $d;$a=Read-LFAssembly $d
+  $now=Get-LFAssemblyInputs $RuntimeRoot $Id $d $mode;$a=Read-LFAssembly $d
   if(-not $now.ready -or $now.binding -ne $a.current.binding){throw 'Inputs changed during assembly. Validated working deck preserved; check readiness and retry.'}
   [void][IO.Directory]::CreateDirectory($a.current.folder)
   $dest=Join-Path $a.current.folder $a.current.filename

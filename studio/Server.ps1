@@ -94,12 +94,12 @@ try{
    }elseif($method -eq 'GET' -and $path -eq '/api/project'){
     Reply $stream 200 (Read-LFProject $root $query['id'])
    }elseif($method -eq 'GET' -and $path -eq '/api/assembly-ready'){
-    Reply $stream 200 (Get-LFAssemblyReadiness $root $query['id'])
+    Reply $stream 200 (Get-LFAssemblyReadiness $root $query['id'] $query['mode'])
    }elseif($method -eq 'GET' -and $path -eq '/api/assembly-status'){
     Reply $stream 200 (Get-LFAssemblyStatus $root $query['id'])
    }elseif($method -eq 'POST' -and $path -eq '/api/assembly-create'){
     $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
-    Reply $stream 200 (Request-LFAssembly $root $query['id'] $data.expected $data.folder)
+    Reply $stream 200 (Request-LFAssembly $root $query['id'] $data.expected $data.folder $data.mode)
    }elseif($method -eq 'POST' -and $path -eq '/api/assembly-placement'){
     $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
     Set-LFAssemblyPlacement $root $query['id'] $data.slide $data.placement $data.version

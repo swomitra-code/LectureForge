@@ -69,7 +69,7 @@ try{
   Check 'Other takes path and metadata identical' (($current.takes|Where-Object number -ne $take|ConvertTo-Json -Depth 30 -Compress) -ceq $others)
   Check 'Other takes byte-identical' (@($current.takes|Where-Object number -ne $take|Where-Object {-not (Test-LFTake $dir $_)}).Count -eq 0)
   Check 'Other slide unchanged' (($after.revisions[1]|ConvertTo-Json -Depth 30 -Compress) -ceq $otherSlide)
-  Check 'Selected slot preserved' ($current.selected_take -eq $selected)
+  Check 'Replacement requires fresh listening approval; other selected slot preserved' ($(if($take -eq $selected){-not $current.selected_take}else{$current.selected_take -eq $selected}))
   Check 'Exactly one provider request recorded and sent' ((Get-LFNarration $root $p.id).provider_calls -eq 1 -and (& $provider {$script:requests}) -eq $calls+1)
   Check 'Current saved script sanitized by existing provider' ((& $provider {$script:payload.text}) -ceq 'Saved  narration 1.  Read [kWh].')
   Check 'Voice preset unchanged' ((& $provider {$script:payload.voice_settings.speed}) -eq $p.preset.narration.speed -and (& $provider {$script:payload.model_id}) -eq $p.preset.narration.model_id)
@@ -90,7 +90,7 @@ try{
  $calls=& $provider {$script:requests}
  Restore-LFNarrationTake $root $p.id $current.id $take
  $restored=(Read-LFNarrationFile $dir).revisions[0]
- Check 'Recovery restores playback and selected slot without request' ((Test-LFTake $dir $restored.takes[$take-1]) -and $restored.selected_take -eq $take -and (& $provider {$script:requests}) -eq $calls)
+ Check 'Recovery restores playback without silently selecting or charging' ((Test-LFTake $dir $restored.takes[$take-1]) -and -not $restored.selected_take -and (& $provider {$script:requests}) -eq $calls)
  Reject 'Uncertain regeneration cannot be resubmitted after recovery' {Add-LFNarrationRegeneration $root $p.id $current.id $take $task.attempt}
  $p.slides[0].script='Changed saved narration'
  $p=Update-LFProject $root $p.id ([pscustomobject]@{version=$p.version;slides=$p.slides})

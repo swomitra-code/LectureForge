@@ -23,7 +23,33 @@ function Set-LFAssemblyPlacement($Root,$Id,[int]$Slide,$Placement,[int]$Expected
   $v.version++;Write-LFJson (Join-Path $dir 'placement.json') $v
  }
 }
-function Get-LFAssemblyInputs($Root,$Id,$Dir){
+function Get-LFVoiceAssemblyInputs($Root,$Id,$Dir){
+ $p=Read-LFProject $Root $Id;$state=Read-LFNarrationFile $Dir
+ $errors=@();$rows=@()
+ $source=Join-Path $Dir 'source.pptx'
+ if(-not (Test-Path $source) -or (Get-FileHash $source).Hash -ne $p.source.sha256){$errors+='Source PowerPoint missing or changed.'}
+ if(@($p.slides.number|Group-Object|Where-Object Count -gt 1).Count){throw 'Duplicate authoritative slide numbers.'}
+ foreach($s in $p.slides|Where-Object enabled){
+  try{
+   $r=Get-LFCurrentRevision $state $p $s
+   if(-not $r -or -not $r.selected_take){throw 'Select a take for the current saved narration.'}
+   if($r.script_sha256 -ne (Get-LFTextHash $s.script)){throw 'Narration script changed.'}
+   $t=@($r.takes|Where-Object number -eq $r.selected_take)|Select-Object -First 1
+   if(-not $t -or -not (Test-LFTake $Dir $t) -or -not $t.asset.decode_ok -or [double]$t.asset.duration_seconds -le 0 -or [double]::IsNaN([double]$t.asset.duration_seconds) -or [double]::IsInfinity([double]$t.asset.duration_seconds)){throw 'Selected narration missing, invalid or not ready.'}
+   if([double]$t.asset.post_speech_silence_seconds -ne [double]$r.pause_seconds){throw 'Prepared pause mismatch.'}
+   if($r.pause_seconds -gt 0 -and ([long]$t.asset.pause_samples -ne [long][math]::Round($r.pause_seconds*$t.asset.pause_sample_rate))){throw 'Pause samples mismatch.'}
+   $path=Resolve-LFNarrationAsset $Dir $t.asset.path
+   $rows+=@{slide=$s.number;take=$r.selected_take;revision=$r.id;attempt=$t.attempts[-1].id;script_sha256=$r.script_sha256;path=$path;sha256=$t.asset.sha256;duration_seconds=$t.asset.duration_seconds;preparation=@{post_speech_silence_seconds=$r.pause_seconds;pause_samples=$t.asset.pause_samples;sample_rate=$t.asset.pause_sample_rate}}
+  }catch{$errors+="Slide $($s.number) - $($_.Exception.Message)"}
+ }
+ if(-not @($p.slides|Where-Object enabled).Count){$errors+='No enabled slides.'}
+ $snapshot=@{mode='voice';project=$Id;source_sha256=$p.source.sha256;slides=$rows}
+ @{mode='voice';ready=($errors.Count -eq 0);errors=$errors;binding=Get-LFTextHash (ConvertTo-LFCanonicalJson $snapshot);snapshot=$snapshot;project_name=$p.name}
+}
+function Get-LFAssemblyInputs($Root,$Id,$Dir,[string]$Mode='avatar'){
+ if(-not $Mode){$Mode='avatar'}
+ if($Mode -eq 'voice'){return Get-LFVoiceAssemblyInputs $Root $Id $Dir}
+ if($Mode -ne 'avatar'){throw 'Unknown assembly mode.'}
  $p=Read-LFProject $Root $Id;$selection=Get-LFSelectionInputs $Root $Id $Dir -ForAssembly;$queue=Read-LFAvatarQueue $Dir;$placement=Read-LFPlacement $Dir
  $errors=@();$rows=@();$batch=$queue.batches|Select-Object -Last 1
  if(-not $batch){$errors+='No confirmed production batch.'}
@@ -49,14 +75,16 @@ function Get-LFAssemblyInputs($Root,$Id,$Dir){
  $snapshot=@{project=$Id;source_sha256=$p.source.sha256;authorization=$selection.binding_sha256;placement_version=$placement.version;slides=$rows}
  @{ready=($errors.Count -eq 0);errors=$errors;binding=Get-LFTextHash (ConvertTo-LFCanonicalJson $snapshot);snapshot=$snapshot;placement=$placement;default_placement=$p.preset.placement;project_name=$p.name}
 }
-function Get-LFAssemblyReadiness($Root,$Id){Invoke-LFNarrationLock $Root $Id {param($dir) Get-LFAssemblyInputs $Root $Id $dir}}
+function Get-LFAssemblyReadiness($Root,$Id,[string]$Mode='avatar'){Invoke-LFNarrationLock $Root $Id {param($dir) Get-LFAssemblyInputs $Root $Id $dir $Mode}}
 function Get-LFAssemblyStatus($Root,$Id){Invoke-LFNarrationLock $Root $Id {param($dir) Read-LFAssembly $dir}}
 function Test-LFAssemblyOwner($Lease){if(-not $Lease){return $false};$p=Get-Process -Id $Lease.pid -ErrorAction SilentlyContinue;return ($p -and $p.StartTime.ToUniversalTime().Ticks.ToString() -eq $Lease.started)}
-function Request-LFAssembly($Root,$Id,$Expected,$Folder){
+function Request-LFAssembly($Root,$Id,$Expected,$Folder,[string]$Mode='avatar'){
  Invoke-LFNarrationLock $Root $Id {param($dir)
   $a=Read-LFAssembly $dir
-  if($a.current -and $a.current.stage -notin 'Complete','Exception'){return $a}
-  $input=Get-LFAssemblyInputs $Root $Id $dir
+  if(-not $Mode){$Mode='avatar'}
+  if($Mode -notin 'avatar','voice'){throw 'Unknown assembly mode.'}
+  if($a.current -and $a.current.stage -notin 'Complete','Exception'){if($a.current.binding -ne $Expected){throw 'Another assembly is already active.'};return $a}
+  $input=Get-LFAssemblyInputs $Root $Id $dir $Mode
   if(-not $input.ready){throw ($input.errors -join '; ')};if($Expected -ne $input.binding){throw 'Assembly inputs changed. Check readiness again.'}
   if(-not $Folder){$Folder=Join-Path $dir 'output'}
   if(-not [IO.Path]::IsPathRooted($Folder) -or $Folder.Contains('"') -or $Folder -match '[\r\n]'){throw 'Choose an absolute output folder.'}
@@ -66,7 +94,7 @@ function Request-LFAssembly($Root,$Id,$Expected,$Folder){
   Write-LFImmutableJson (Join-Path $attemptDir 'input.json') $input.snapshot
   if($a.current){$a.history+=,$a.current}
   $name=[regex]::Replace($input.project_name,'[^\p{L}\p{N} _-]','_').Trim();if(-not $name){$name='Lecture'};if($name.Length -gt 55){$name=$name.Substring(0,55)}
-  $a.current=[pscustomobject]@{id=$attempt;binding=$Expected;stage='Queued';slide=0;total=$input.snapshot.slides.Count;folder=$folderPath;filename=($name+'_RECORDING.pptx');output=$null;output_sha256=$null;error=$null;lease=$null;events=@();created_utc=[DateTime]::UtcNow.ToString('o')}
+  $a.current=[pscustomobject]@{id=$attempt;binding=$Expected;stage='Queued';slide=0;total=$input.snapshot.slides.Count;folder=$folderPath;mode=$Mode;filename=($name+$(if($Mode -eq 'voice'){'_VOICE_ONLY.pptx'}else{'_RECORDING.pptx'}));output=$null;output_sha256=$null;error=$null;lease=$null;events=@();created_utc=[DateTime]::UtcNow.ToString('o')}
   Add-LFAssemblyEvent $a.current 'Readiness validated' 0 ($input.snapshot.slides.Count.ToString()+' slides ready')
   Add-LFAssemblyEvent $a.current 'Assembly request accepted'
   Write-LFJson (Join-Path $dir 'assembly.json') $a;$a

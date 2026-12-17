@@ -139,6 +139,7 @@ function Add-LFNarrationRegeneration([string]$Root,[string]$Id,[string]$Revision
   $a=New-LFAttempt $r $t
   $a|Add-Member -NotePropertyName previous_asset -NotePropertyValue $t.asset
   $t.attempts+= $a;$t.state='queued'
+  if($r.selected_take -eq $Take){$r.selected_take=$null;if($state.PSObject.Properties.Name -notcontains 'intent_revision'){$state|Add-Member -NotePropertyName intent_revision -NotePropertyValue 0};$state.intent_revision++}
   Write-LFJson (Join-Path $dir 'narration.json') $state
  }
 }

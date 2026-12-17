@@ -59,10 +59,11 @@ function renderReview(){
   if(t?.asset){
    const id=project.id,key=`${id}/${n.revision}/${i}`,attempt=t.attempts?.at(-1)||{};
    const busy=regeneratingTakes.has(key)||['queued','dispatched','generating'].includes(t.state);
-   const regenerate=document.createElement('button');regenerate.textContent='Regenerate';
-   regenerate.disabled=!attempt.id||busy||t.state!=='ready'||attempt.state==='uncertain';
+   const regenerate=document.createElement('button');regenerate.textContent='Regenerate';regenerate.className='secondary regenerate-take';regenerate.setAttribute?.('aria-label','Regenerate Slide '+s.number+' Take '+i);regenerate.title='Generate a new version of only this take';
+   regenerate.disabled=offlineQA||!attempt.id||busy||t.state!=='ready'||attempt.state==='uncertain';
    regenerate.onclick=()=>action(async()=>{
-    if(regeneratingTakes.has(key))return;
+    if(offlineQA||regeneratingTakes.has(key))return;
+    if(!confirm(`Regenerate Slide ${s.number} Take ${i}? This uses one ElevenLabs request. Other takes and the previous audio are preserved.${n.selected_take===i?' You will need to select the replacement again after listening.':''}`))return;
     regeneratingTakes.add(key);regenerate.disabled=true;
     try{
      await request('/api/narration-regenerate?id='+id,{revision:n.revision,take:i,attempt:attempt.id});
@@ -73,7 +74,7 @@ function renderReview(){
    status.textContent=busy?(t.state==='generating'?'Generating replacement…':'Replacement queued…'):
     attempt.error?'Regeneration error. Previous audio is preserved.':
     attempt.previous_asset?'Regenerated successfully. This is the current audio for this slot.':'Uses the current saved narration.';
-   if(n.selected_take===i)status.textContent+=' This slot remains selected.';
+   if(n.selected_take===i)status.textContent+=' This take is selected.';else if(attempt.previous_asset&&t.state==='ready'&&!attempt.error)status.textContent+=' Listen and select it if approved.';
    card.append(regenerate,status);
    if(t.state==='ready'&&attempt.error){const error=document.createElement('pre');error.textContent=attempt.error;card.append(error);}
    if(['failed','uncertain','local exception'].includes(t.state)){

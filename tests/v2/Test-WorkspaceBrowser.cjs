@@ -29,6 +29,7 @@ const server=http.createServer(async(req,res)=>{
  if(p==='/api/selection-change'){saved={phase:'narration',slide:body.slide};return reply({});}
  if(p==='/api/avatar-authorize'){assert.equal(body.confirm,true);assert.equal(saved.phase,'confirmation');authorized=true;return reply({});}
  if(p==='/api/avatar-status')return reply({authorization:authorized?'fixture-auth':null,authorized:authorized?3:0,ready:authorized?1:0,exceptions:authorized?1:0,provider_processing:authorized?1:0,queued:0,jobs:jobs(),paused:false});
+ if(p==='/api/assembly-ready'&&u.searchParams.get('mode')==='voice'){const ready=Object.values(selected).every(Boolean);return reply({mode:'voice',ready,errors:ready?[]:['Slide 2 - Select a take for the current saved narration.'],binding:'voice-fixture-binding',snapshot:{mode:'voice',slides:fixture.slides.filter(s=>selected[s.number]).map(s=>({slide:s.number,take:selected[s.number]}))}});}
  if(p==='/api/assembly-ready')return reply({ready:false,errors:['Slide 2 needs local validation; slide 3 is processing.'],snapshot:{slides:[]},placement:{version:1,overrides:[]},default_placement:preset.placement});
  if(p==='/api/assembly-status')return reply({current:null,last_success:null});
  if(p==='/api/save'){if(body.slides)fixture.slides=body.slides.map((s,i)=>({...fixture.slides[i],...s}));fixture.version++;return reply(fixture);}if(p==='/api/stop'&&previewMode){reply({stopped:true});setTimeout(()=>server.close(),100);return;}
@@ -63,7 +64,11 @@ if(previewMode){server.listen(8871,'127.0.0.1',()=>console.log('SYNTHETIC QA ONL
  await evaluate('document.getElementById("studio-auto-next").click()');await click('#takes article:nth-child(2) button');await until('document.getElementById("review-title").textContent.includes("Slide 3")');
  check('Selection saved and optional auto-advance worked',selected[2]===2);
  await evaluate('document.getElementById("studio-slide-filter").value="approved";document.getElementById("studio-slide-filter").dispatchEvent(new Event("change"))');await until('document.querySelectorAll("#studio-slide-list button").length===3');
- await click('#review-selections');await until('document.querySelector("#studio-steps [aria-current=step]").dataset.step==="avatars"');
+ await click('#assemble-voice');await until('document.querySelector("#studio-steps [aria-current=step]").dataset.step==="assemble"&&document.getElementById("assembly-gate").textContent.includes("verified selected audio")');
+ check('Voice-only skips avatar authorization and is ready from selected narration',!authorized&&await evaluate('document.getElementById("assembly-mode").value==="voice"&&document.getElementById("assembly-placement-panel").hidden&&!document.getElementById("create-recording").disabled'));
+ await shot('03b-voice-only');await command('Page.reload');await until('document.getElementById("assembly-mode").value==="voice"&&document.getElementById("assembly-gate").textContent.includes("verified selected audio")');check('Voice-only output choice persists on refresh',true);
+ await evaluate('document.getElementById("assembly-mode").value="avatar";document.getElementById("assembly-mode").dispatchEvent(new Event("change"))');await until('document.getElementById("create-recording").disabled&&!document.getElementById("assembly-placement-panel").hidden');check('Avatar assembly still requires verified video artifacts',true);
+ await stage('narration');await click('#review-selections');await until('document.querySelector("#studio-steps [aria-current=step]").dataset.step==="avatars"');
  check('Review transitions to avatar plan without authorization',!authorized&&posts.every(x=>x.p!=='/api/avatar-authorize'));await shot('04-avatar-plan');
  await click('#authorize-preview');await until('!document.getElementById("authorization-confirmation").hidden');check('Paid confirmation requires explicit second step',!authorized);await shot('05-confirmation');
  await click('#confirm-avatars');await until('document.querySelector("#studio-steps [aria-current=step]").dataset.step==="production"&&document.querySelectorAll("#avatar-jobs article").length===3');

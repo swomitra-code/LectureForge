@@ -97,3 +97,23 @@ not be merged automatically merely because its UI tests pass.
 The synthetic demo above is for browser acceptance only; it intentionally cannot import real PowerPoint files. Use `LectureForge-QA.cmd` (or `Start-LectureForge.ps1 -OfflineQA`) to run the actual redesigned Studio backend on port 8871. Stop the synthetic demo first if it is listening on that port. The launcher enforces its own `%LOCALAPPDATA%\LectureForge-UI-QA` runtime, clears both provider credentials from child process environments, creates an offline policy marker and prevents the worker from dispatching narration, avatar and assembly tasks. The server denies paid/provider and final assembly POSTs before entering handlers. The QA screen is marked REAL FILE QA. It supports native PowerPoint import, script editing, existing local file operations and thumbnail export. New projects queue thumbnails immediately. If Windows PowerPoint automation fails, the narration page displays the failure while retaining the imported source, and Refresh previews explicitly requeues a failed export. It does not close or restart an existing user PowerPoint instance.
 
 Independent Dec 17 verification: real `/api/source-choice` and `/api/new-source` imported a two-slide synthetic test deck from a real PowerPoint package, copied it byte-for-byte and preserved the external source. The QA server rejected new narration, test narration, avatar authorization, avatar look fetch, avatar retry and assembly-create. The production server stayed healthy on its original instance. Native picker result was seeded for the automated import smoke test, not manually operated; the actual native picker is the same existing workflow. Desktop PowerPoint COM returned 0x80080005 while an existing recording deck was open, so actual preview export remains to be verified in the user's interactive session. The synthetic test still passes the redesigned UI navigation checks.
+
+## Voice-only and regeneration QA (Dec 17, 2026)
+
+- Regenerate confirms one take replacement; the selected slot is cleared when
+  regenerated so the new audio requires instructor listening approval.
+- Narration offers Assemble voice-only; Assemble has a remembered per-project
+  output choice. Voice mode binds selected audio, including prepared silence,
+  independently from avatar authorizations, then queues a distinct derivative.
+- Test-NarrationRegeneration.ps1: mocked provider transport, all six combinations
+  of selected and nonselected takes, failure/recovery, duplicate guards and
+  HTTP/UI passed; no paid calls.
+- Test-VoiceOnlyAssembly.ps1: 17 offline binding, package integrity, stale
+  input, mode, and no-provider checks passed. Synthetic package tests verify
+  exact MP3/WAV bytes and reject external or wrong-hash audio.
+- Test-WorkspaceBrowser.cjs: 19 headless Edge checks passed, including direct
+  voice-only navigation, persisted choice, and standard avatar readiness.
+- Native PowerPoint COM save/reopen and actual audio playback remain a release
+  gate. Run Test-VoiceOnlyAssembly.ps1 -Desktop while PowerPoint is closed in
+  the interactive Windows session. The test refuses to use an existing user
+  presentation. Do not merge/promote until native acceptance is complete.
