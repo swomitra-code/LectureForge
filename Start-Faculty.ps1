@@ -1,10 +1,10 @@
-﻿param([string]$Store,[switch]$Practice,[string]$Screenshot,[string]$ReadinessScreenshot,[string]$ReadinessFixture,[string]$ReadinessEvidence)
+﻿param([string]$Store,[switch]$Practice,[string]$Screenshot,[string]$ReadinessScreenshot,[string]$ReadinessFixture,[string]$ReadinessEvidence,[string]$StartupEvidence)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'faculty/Profiles.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'faculty/Readiness.psm1') -Force
 $Store=Get-LFFacultyStore $Store
-if(($Practice -or $Screenshot -or $ReadinessScreenshot -or $ReadinessFixture -or $ReadinessEvidence) -and (Split-Path $Store -Leaf) -notmatch '^LectureForgeFaculty-Test-'){throw 'Test controls require a disposable faculty test store.'}
-if(($ReadinessFixture -or $ReadinessEvidence) -and !$Practice){throw 'Simulated readiness requires practice mode.'}
+if(($Practice -or $Screenshot -or $ReadinessScreenshot -or $ReadinessFixture -or $ReadinessEvidence -or $StartupEvidence) -and (Split-Path $Store -Leaf) -notmatch '^LectureForgeFaculty-Test-'){throw 'Test controls require a disposable faculty test store.'}
+if(($ReadinessFixture -or $ReadinessEvidence -or $StartupEvidence) -and !$Practice){throw 'Simulated readiness requires practice mode.'}
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $color=[Drawing.Color]::FromArgb(243,246,247);$ink=[Drawing.Color]::FromArgb(37,55,70);$teal=[Drawing.Color]::FromArgb(40,109,120)
@@ -144,7 +144,7 @@ $open.Add_Click({
   Refresh-Readiness
   if($script:readiness.blocked){Set-Status 'Computer readiness needs attention. Use Check computer for the required fixes.' $true;return}
   Set-Status ('Opening '+$p.name+' workspace...')
-  $null=Start-LFFacultyProfile -Store $Store -Id $script:selectedId -Practice:$Practice
+  $null=Start-LFFacultyProfile -Store $Store -Id $script:selectedId -Practice:$Practice -NoBrowser:([bool]$StartupEvidence)
   Set-Status ('Studio ready: '+$p.name+'. Stop Studio before switching instructors.')
  }catch{Set-Status $_.Exception.Message $true}finally{Busy $false}
 })
@@ -153,6 +153,30 @@ $form.Add_FormClosing({param($sender,$event)if($script:busy){$event.Cancel=$true
 Reload-List ''
 $form.Add_Shown({
  Busy $true;try{Refresh-Readiness}finally{Busy $false}
+ if($StartupEvidence){
+  $result=[ordered]@{success=$false;stage='onboarding';ready=$false;profile_saved=$false;practice_connection=$false;studio_started=$false;instance_reused=$false}
+  try{
+   Save-WindowImage $form ([IO.Path]::ChangeExtension($StartupEvidence,'onboarding.png'))
+   $result.ready=($script:readiness.blocked -eq 0)
+   if(!$result.ready){throw 'QA computer not ready.'}
+   $new.PerformClick();$nameBox.Text='Launcher QA Instructor';$voice.Text='qa_voice';$mode.SelectedIndex=0
+   $save.PerformClick()
+   $result.profile_saved=[bool]$script:selectedId
+   if(!$result.profile_saved){throw 'QA profile could not be saved.'}
+   $test.PerformClick();$result.practice_connection=$status.Text -like 'Practice test:*'
+   $open.PerformClick()
+   $state=Get-LFFacultyRunning $Store $script:selectedId
+   if(!$state -or !$state.ready){throw 'QA Studio not ready.'}
+   $result.studio_started=$true;$result.url=$state.url;$result.instance=$state.instance;$result.profile_id=$script:selectedId
+   $open.PerformClick();$second=Get-LFFacultyRunning $Store $script:selectedId
+   $result.instance_reused=$second.instance -eq $state.instance
+   $result.success=($result.ready -and $result.profile_saved -and $result.practice_connection -and $result.studio_started -and $result.instance_reused)
+   $result.stage='studio'
+   Save-WindowImage $form ([IO.Path]::ChangeExtension($StartupEvidence,'studio.png'))
+  }catch{$result.stage='failed';$result.message='QA onboarding or Studio startup failed.'}
+  finally{$result|ConvertTo-Json|Set-Content -LiteralPath $StartupEvidence -Encoding UTF8;$form.Close()}
+  return
+ }
  if($ReadinessScreenshot -or $ReadinessEvidence){Open-ReadinessDialog $ReadinessScreenshot}
  if($Screenshot){Save-WindowImage $form $Screenshot}
  if($Screenshot -or $ReadinessScreenshot -or $ReadinessEvidence){$form.Close()}

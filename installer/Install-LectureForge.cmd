@@ -1,4 +1,3 @@
 @echo off
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Install-Faculty.ps1"
-if errorlevel 1 echo Installation failed. Read the error above and contact your support contact.
-pause
+rem Launch the Windows setup window; do not leave a command prompt open.
+start "" "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0Install-Faculty-Gui.ps1" %*
