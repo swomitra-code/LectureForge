@@ -1,5 +1,6 @@
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'Authorization.psm1')
+Import-Module (Join-Path $PSScriptRoot 'AvatarCalibration.psm1')
 function Get-LFPrivateAvatarLooks($Root){
  $policy=Join-Path (Get-LFRoot $Root) 'avatar-policy.json'
  if((Test-Path $policy) -and (Get-Content $policy -Raw|ConvertFrom-Json).provider_calls_enabled -eq $false){throw 'HeyGen access disabled for this runtime.'}
@@ -54,6 +55,7 @@ function Get-LFAvatarPicker($Root,$Id){
  try{$groups=Get-LFPrivateAvatarGroupNames;foreach($look in $looks){$look.group_name=$groups[[string]$look.group_id]}}catch{$groupNamesSynced=$false}
  Invoke-LFProjectLock $Root $Id {param($dir)
   $p=Read-LFProject $Root $Id
+  if(Test-LFCalibrationEnabled $Root){foreach($look in $looks){$look.calibration=@(foreach($e in $look.engines){Get-LFCalibration $Root $look.id $e})}}
   @{looks=$looks;group_names_synced=$groupNamesSynced;selected_id=$p.preset.avatar.id;selected_name=$p.preset.avatar.name;locked=(Test-LFAvatarChoiceLocked $dir);version=$p.version}
  }
 }
@@ -188,7 +190,7 @@ function Get-LFEngineSettings($Root,$Id){
   }elseif($look){$sync='changed'}
   $cfg=if($p.engine_selection){$p.engine_selection}else{@{intro='avatar_iv';body='avatar_iii';overrides=@()}}
   $calibrated=$p.preset.avatar.id -in @((Get-LFPreset).avatar.id,'3425dc336b42484f86f2cd3ff404a14c')
-  @{version=$p.version;locked=$locked;available=@(Get-LFEngineOptions $p);settings=$cfg;slides=@($p.slides|ForEach-Object {@{number=$_.number;title=$_.title}});catalog_status=$sync;crop_calibrated=$calibrated;turbo_crop_calibrated=($p.preset.avatar.id -eq 'bc8b2a066d92486389f54c87560104e8')}
+  @{version=$p.version;locked=$locked;available=@(Get-LFEngineOptions $p);settings=$cfg;slides=@($p.slides|ForEach-Object {@{number=$_.number;title=$_.title}});catalog_status=$sync;calibration=@(if(Test-LFCalibrationEnabled $Root){foreach($e in Get-LFEngineOptions $p){Get-LFCalibration $Root $p.preset.avatar.id $e}});crop_calibrated=$calibrated;turbo_crop_calibrated=($p.preset.avatar.id -eq 'bc8b2a066d92486389f54c87560104e8')}
  }
 }
 function Set-LFEngineSettings($Root,$Id,[int]$Version,$Settings){

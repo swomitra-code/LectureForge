@@ -1,0 +1,10 @@
+# Automatic avatar calibration
+- Python 3.8+ (standard library only), FFmpeg/FFprobe, transparent 1920x1080 VP9.
+- Five distributed alpha samples estimate the main foreground head/upper-body silhouette; no identity, cloud face analysis, or narration changes. Fixed framing with scale-aware source crop, normalized 640x560 output. Reject unsafe geometry rather than guess.
+- Local preview records use immutable look ID + exact engine, not display name. Tested previews must be approved by the instructor before more than one new slide for that uncalibrated engine can be authorized. Approving a preview does not itself submit any provider job.
+- From Avatars > Change avatar > Calibration previews, preview and approve. Alternatively use Advanced: avatar engines or the completed pilot's Production row.
+- For an untested combination enable only a pilot slide, review its cost and authorize it. Automatic analysis happens after download; verify framing and lip sync, approve, then enable remaining slides and authorize as usual. Preview approval is not proof of subjective lip-sync quality.
+- Future videos are analyzed again, prefer approved crop when safe, and produce a new preview if framing changes. Existing authorizations and narration hashes remain unchanged. New paid batches require current approval when more than one new job uses the same uncalibrated engine; preexisting authorized jobs are not modified.
+- Original SKM-BLUE-7 III/IV preset is grandfathered. Existing completed files remain valid. Unsupported transparent media, extreme movement, and insufficient foreground fail locally with original download retained.
+- Records live in the per-user runtime Calibration directory; do not commit media, look data, or credentials to Git.
+- Run Test-AutomaticAvatarCalibration.ps1 against a copied completed provider job. It disables provider calls, runs the actual worker and checks gate, preview approval, old artifact identity, and assembly readiness.

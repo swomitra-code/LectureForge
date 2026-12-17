@@ -1,6 +1,7 @@
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'Narration.psm1')
 
+Import-Module (Join-Path $PSScriptRoot 'AvatarCalibration.psm1')
 function ConvertTo-LFCanonicalJson($Value){
  if($null -eq $Value){return 'null'}
  if($Value -is [Collections.IDictionary]){
@@ -152,7 +153,7 @@ function Get-LFSelectionReview([string]$Root,[string]$Id){
     if(Test-Path (Get-LFApprovalPath $dir $saved.review_id 'authorization')){$authorization=Read-LFApproval $dir $saved.review_id 'authorization'}
    }
   }
-  @{current=$current;saved=$saved;review=$review;authorization=$authorization;authorization_status=$status;review_stale=($review -and $review.id -ne $current.binding_sha256);provider_submission_enabled=$false}
+  @{current=$current;saved=$saved;review=$review;authorization=$authorization;authorization_status=$status;review_stale=($review -and $review.id -ne $current.binding_sha256);provider_submission_enabled=$false;calibration=(Get-LFCalibrationPlan $Root $current.snapshot)}
  }
 }
 function Save-LFSelectionReview([string]$Root,[string]$Id,[string]$Expected,[string]$Phase='review'){
@@ -160,7 +161,10 @@ function Save-LFSelectionReview([string]$Root,[string]$Id,[string]$Expected,[str
   if($Phase -notin @('review','confirmation')){throw 'Invalid review phase.'}
   $current=Get-LFSelectionInputs $Root $Id $dir
   if($current.binding_sha256 -ne $Expected){throw 'Selections changed in another window. Review again.'}
-  if($Phase -eq 'confirmation' -and -not $current.snapshot.can_authorize){throw 'Resolve missing or stale selections first.'}
+  if($Phase -eq 'confirmation'){
+   if(-not $current.snapshot.can_authorize){throw 'Resolve missing or stale selections first.'}
+   Assert-LFCalibrationPlan $Root $current.snapshot
+  }
   [void][IO.Directory]::CreateDirectory((Join-Path $dir 'approvals'))
   $rid=$current.binding_sha256;$file=Get-LFApprovalPath $dir $rid 'review'
   if(-not (Test-Path $file)){Write-LFImmutableJson $file @{schema='lectureforge-selection-review-1';id=$rid;timestamp=[DateTime]::UtcNow.ToString('o');binding_sha256=$rid;snapshot=$current.snapshot}}
@@ -181,6 +185,7 @@ function Confirm-LFAvatarAuthorization([string]$Root,[string]$Id,[string]$Review
  Invoke-LFNarrationLock $Root $Id {param($dir)
   $current=Get-LFSelectionInputs $Root $Id $dir
   if($Expected -ne $ReviewId -or $current.binding_sha256 -ne $ReviewId -or -not $current.snapshot.can_authorize){throw 'Stale or incomplete summary. Review selections again.'}
+  Assert-LFCalibrationPlan $Root $current.snapshot
   $review=Read-LFApproval $dir $ReviewId 'review'
   $saved=Get-Content -Raw (Join-Path $dir 'selection-review.json')|ConvertFrom-Json
   if($saved.review_id -ne $ReviewId -or $saved.phase -notin @('confirmation','authorized')){throw 'Open the final confirmation summary first.'}

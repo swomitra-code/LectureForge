@@ -22,6 +22,13 @@ try{
  Check ($null -ne [Type]::GetTypeFromProgID('PowerPoint.Application')) 'PowerPoint found'
  Check ($null -ne (Get-Command ffmpeg -ErrorAction SilentlyContinue) -and $null -ne (Get-Command ffprobe -ErrorAction SilentlyContinue)) 'FFmpeg found'
  [void][IO.Directory]::CreateDirectory((Join-Path $root 'Projects'))
+ if(-not $OfflineQA){
+  Check ($null -ne (Get-Command python.exe -ErrorAction SilentlyContinue)) 'Python 3 for automatic avatar calibration'
+  & python.exe -c 'import sys; sys.exit(0 if sys.version_info >= (3,8) else 1)'
+  Check ($LASTEXITCODE -eq 0) 'Python 3.8+ runtime verified'
+  $marker=Join-Path $root 'avatar-calibration-enabled.json'
+  if(-not(Test-Path -LiteralPath $marker)){Write-LFJson $marker @{enabled=$true;version=1}}
+ }
  $hash=[Security.Cryptography.SHA256]::Create();try{$name=([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($root)))).Replace('-','').Substring(0,16)}finally{$hash.Dispose()}
  $mutex=[Threading.Mutex]::new($false,"Local\LectureForge-$name")
  if(-not $mutex.WaitOne(10000)){throw 'Another LectureForge launcher is starting.'}

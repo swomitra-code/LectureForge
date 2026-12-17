@@ -4,6 +4,7 @@ Import-Module (Join-Path $PSScriptRoot 'AvatarProduction.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'HeyGenProvider.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'WhiteAvatar.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Render.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'AvatarCalibration.psm1') -Force
 . (Join-Path $PSScriptRoot 'AvatarDownload.ps1')
 $root=Get-LFRoot $RuntimeRoot;$dir=Get-LFProjectPath $root $Id
 function Update($Values){Invoke-LFNarrationLock $root $Id {param($d) $j=Read-LFAvatarJob $d $Job;foreach($key in $Values.Keys){if($key -eq 'render_crop' -and $j.PSObject.Properties.Name -notcontains $key){$j|Add-Member NoteProperty $key $Values[$key]}else{$j.$key=$Values[$key]}};if($Values.ContainsKey('stage')){$j.history+=,$Values.stage};Save-LFAvatarJob $d $j};$script:j=Read-LFAvatarJob $dir $Job}
@@ -80,14 +81,18 @@ try{
   CheckInputs
   $suffix=[guid]::NewGuid().ToString('N').Substring(0,8);$out="a/$Job/w-$suffix.mp4";$ev=Join-Path $dir "a/$Job/e-$suffix"
   Update @{stage='White Avatar Building';attempt=($j.attempt+1)}
-  $crop=Get-LFLocalAvatarCrop $j
+  $crop=Get-LFLocalAvatarCrop $j $root $dir
   $v=New-V2WhiteAvatar -Avatar (Resolve-LFAvatarPath $dir $j.raw_path) -AvatarSha256 $j.raw_sha256 -Narration (Resolve-LFNarrationAsset $dir $j.row.narration.path) -NarrationSha256 $j.row.narration.sha256 -Output (Join-Path $dir $out) -EvidenceDirectory $ev -Crop $crop.applied_crop
   Update @{output_path=$out;output_sha256=$v.output_sha256;render_crop=$crop;stage='Validating'}
  }elseif($j.stage -eq 'Validating'){
   $path=Resolve-LFAvatarPath $dir $j.output_path
   if((Get-FileHash $path).Hash -ne $j.output_sha256){throw 'White avatar changed.'}
   $v=ValidateWhite $path (Join-Path $dir "a/$Job/v-$([guid]::NewGuid().ToString('N').Substring(0,8))")
-  CheckInputs;Update @{validation=$v;stage='Avatar Ready'}
+  CheckInputs
+  if($j.render_crop.analysis -and (Test-LFCalibrationEnabled $root)){
+   $null=Save-LFCalibrationPreview $root $j.preset.avatar.id $j.engine.type $j.render_crop.analysis $path $v.output_sha256
+  }
+  Update @{validation=$v;stage='Avatar Ready'}
  }
  Update @{lease=$null}
 }catch{

@@ -1,6 +1,7 @@
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'Authorization.psm1')
 Import-Module (Join-Path $PSScriptRoot 'HeyGenProvider.psm1')
+Import-Module (Join-Path $PSScriptRoot 'AvatarCalibration.psm1')
 function Test-LFAvatarSameAsset($A,$B){
  (ConvertTo-LFCanonicalJson $A.engine) -eq (ConvertTo-LFCanonicalJson $B.engine) -and $A.slide -eq $B.slide -and $A.take -eq $B.take -and $A.row.narration.sha256 -eq $B.row.narration.sha256 -and (ConvertTo-LFCanonicalJson $A.preset) -eq (ConvertTo-LFCanonicalJson $B.preset)
 }
@@ -97,7 +98,15 @@ function Get-LFAvatarRecordedEngine($Job,$Snapshot){
 }
 # Presentation-only calibration of a downloaded, authorized video. Do not
 # change the preset, authorization, provider request, price, or narration.
-function Get-LFLocalAvatarCrop($Job){
+function Get-LFLocalAvatarCrop($Job,$Root,$Dir){
+ if($Root -and (Test-LFCalibrationEnabled $Root)){
+  $record=Get-LFCalibration $Root $Job.preset.avatar.id $Job.engine.type
+  $preferred=if($record.crop){$record.crop}else{$Job.preset.avatar.crop}
+  $path=Resolve-LFAvatarPath $Dir $Job.raw_path
+  if((Get-FileHash -LiteralPath $path).Hash -ne $Job.raw_sha256){throw 'Raw video changed before calibration.'}
+  $analysis=Invoke-LFCalibrationAnalysis $path $preferred
+  return @{authorized_crop=$Job.preset.avatar.crop;applied_crop=$analysis.crop;calibration='automatic alpha silhouette v1';analysis=$analysis}
+ }
  $requested=$Job.preset.avatar.crop
  $applied=$requested;$calibration='authorized preset'
  if($Job.preset.avatar.id -eq 'bc8b2a066d92486389f54c87560104e8' -and $Job.engine.type -eq 'heygen-avatar-6-turbo' -and $requested.x -eq 870 -and $requested.y -eq 70 -and $requested.width -eq 640 -and $requested.height -eq 560){
@@ -307,6 +316,7 @@ function Get-LFAvatarStatus($Root,$Id){
   foreach($j in @($active)+@($jobs)){
    try{$a=Read-LFApproval $dir $j.authorization authorization;$e=Get-LFAvatarRecordedEngine $j $a.snapshot;$j|Add-Member NoteProperty recorded_engine $e -Force}catch{$j|Add-Member NoteProperty recorded_engine $null -Force}
   }
+  if(Test-LFCalibrationEnabled $Root){foreach($j in $active){if($j.engine.type -and $j.preset.avatar.id){$j|Add-Member NoteProperty calibration (Get-LFCalibration $Root $j.preset.avatar.id $j.engine.type) -Force}}}
   $stale=$false;if($latest){$a=Read-LFApproval $dir $latest.authorization 'authorization';$p=Get-Content -Raw (Join-Path $dir 'project.json')|ConvertFrom-Json;$n=Read-LFNarrationFile $dir;$intent=if($n.PSObject.Properties.Name -contains 'intent_revision'){$n.intent_revision}else{0};$stale=($p.version -ne $a.snapshot.project_revision -or $intent -ne $a.snapshot.intent_revision)}
   @{stale=$stale;paused=$q.paused;authorization=if($latest){$latest.authorization}else{$null};jobs=$active;historical_jobs=@($jobs|Where-Object {$_.id -notin $active.id});authorized=$active.Count;ready=@($active|Where-Object stage -eq 'Avatar Ready').Count;exceptions=@($active|Where-Object stage -eq 'Exception').Count;queued=@($active|Where-Object stage -eq 'Queued').Count;provider_processing=@($active|Where-Object {$_.submission_intent -and -not $_.provider_terminal}).Count;provider_calls=($jobs|Measure-Object provider_calls -Sum).Sum}
  }

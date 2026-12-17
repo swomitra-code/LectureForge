@@ -10,6 +10,7 @@ Import-Module (Join-Path $PSScriptRoot 'Assembly.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'SourceRefresh.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AvatarPicker.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'LibraryFolders.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'AvatarCalibration.psm1') -Force
 Add-Type -AssemblyName System.Web
 $root=Get-LFRoot $RuntimeRoot;$offlineQA=Test-Path (Join-Path $root 'offline-qa.json');if($offlineQA){Remove-Item Env:ELEVENLABS_API_KEY,Env:HEYGEN_API_KEY -ErrorAction SilentlyContinue};$token=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$Port)
@@ -43,7 +44,7 @@ function Send-Audio($Stream,[string]$Path,[string]$Range){
    }
    $code=206;$extra="Content-Range: bytes $start-$end/$($f.Length)`r`n"
   }
-  $type=if($Path.EndsWith('.wav')){'audio/wav'}else{'audio/mpeg'};$length=$end-$start+1
+  $type=if($Path.EndsWith('.mp4')){'video/mp4'}elseif($Path.EndsWith('.wav')){'audio/wav'}else{'audio/mpeg'};$length=$end-$start+1
   $h=[Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $code OK`r`nContent-Type: $type`r`nAccept-Ranges: bytes`r`n$($extra)Content-Length: $length`r`nCache-Control: private, max-age=3600`r`nX-Content-Type-Options: nosniff`r`nConnection: close`r`n`r`n")
   $Stream.Write($h,0,$h.Length);$null=$f.Seek($start,[IO.SeekOrigin]::Begin);$buffer=New-Object byte[] 65536
   while($length -gt 0){$n=$f.Read($buffer,0,[int][math]::Min($buffer.Length,$length));if($n -le 0){throw 'Audio read incomplete.'};$Stream.Write($buffer,0,$n);$length-=$n}
@@ -119,6 +120,14 @@ try{
    }elseif($method -eq 'GET' -and $path -eq '/api/output-choice'){
     $choice=Join-Path (Get-LFProjectPath $root $query['id']) 'folder-choice.json'
     Reply $stream 200 $(if(Test-Path $choice){Read-LFSharedJson $choice}else{@{state='pending'}})
+   }elseif($method -eq 'GET' -and $path -eq '/api/avatar-calibration-preview'){
+    if(-not(Test-LFCalibrationEnabled $root)){throw 'Automatic calibration unavailable.'}
+    $preview=Get-LFCalibrationPreviewPath $root $query['look'] $query['engine'] $query['sha']
+    Send-Audio $stream $preview $headers['range']
+   }elseif($method -eq 'POST' -and $path -eq '/api/avatar-calibration-approve'){
+    if(-not(Test-LFCalibrationEnabled $root)){throw 'Automatic calibration unavailable.'}
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    Reply $stream 200 (Approve-LFCalibration $root $data.look $data.engine $data.sha256 ($data.confirm -eq $true))
    }elseif($method -eq 'GET' -and $path -eq '/api/avatar-status'){
     Reply $stream 200 (Get-LFAvatarStatus $root $query['id'])
    }elseif($method -eq 'POST' -and $path -eq '/api/avatar-pause'){
