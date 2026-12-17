@@ -6,7 +6,7 @@ Import-Module (Join-Path $PSScriptRoot 'WhiteAvatar.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Render.psm1') -Force
 . (Join-Path $PSScriptRoot 'AvatarDownload.ps1')
 $root=Get-LFRoot $RuntimeRoot;$dir=Get-LFProjectPath $root $Id
-function Update($Values){Invoke-LFNarrationLock $root $Id {param($d) $j=Read-LFAvatarJob $d $Job;foreach($key in $Values.Keys){$j.$key=$Values[$key]};if($Values.ContainsKey('stage')){$j.history+=,$Values.stage};Save-LFAvatarJob $d $j};$script:j=Read-LFAvatarJob $dir $Job}
+function Update($Values){Invoke-LFNarrationLock $root $Id {param($d) $j=Read-LFAvatarJob $d $Job;foreach($key in $Values.Keys){if($key -eq 'render_crop' -and $j.PSObject.Properties.Name -notcontains $key){$j|Add-Member NoteProperty $key $Values[$key]}else{$j.$key=$Values[$key]}};if($Values.ContainsKey('stage')){$j.history+=,$Values.stage};Save-LFAvatarJob $d $j};$script:j=Read-LFAvatarJob $dir $Job}
 function ProviderAllowed {
  $policy=Join-Path $root 'avatar-policy.json'
  if(Test-Path $policy){$v=Get-Content -Raw $policy|ConvertFrom-Json;if($v.provider_calls_enabled -eq $false){throw 'Provider calls disabled for this isolated fixture runtime.'}}
@@ -36,7 +36,9 @@ function ValidateWhite($Path,$Evidence){
   $stream=[IO.File]::OpenRead($pcm);try{$length=$samples*2;if($stream.Length -lt $length){throw 'Prepared narration too short.'};$null=$stream.Seek(-$length,[IO.SeekOrigin]::End);$bytes=New-Object byte[] $length;$read=$stream.Read($bytes,0,$bytes.Length);if($read -ne $bytes.Length -or @($bytes|Where-Object {$_ -ne 0}).Count){throw 'Prepared trailing silence missing.'}}finally{$stream.Dispose()}
  }
  $motion=Get-V2MotionEvidence $Path (Join-Path $Evidence 'motion.md5')
- @{passed=$true;authoritative_audio_verified=$true;narration_sha256=$j.row.narration.sha256;audio_packet_hash=$actual;duration_seconds=$duration;prepared_pause_seconds=$pause;pause_verified=$true;motion=$motion;output_sha256=(Get-FileHash $Path).Hash}
+ $result=@{passed=$true;authoritative_audio_verified=$true;narration_sha256=$j.row.narration.sha256;audio_packet_hash=$actual;duration_seconds=$duration;prepared_pause_seconds=$pause;pause_verified=$true;motion=$motion;output_sha256=(Get-FileHash $Path).Hash}
+ if($j.render_crop){if((ConvertTo-LFCanonicalJson $j.render_crop.authorized_crop) -ne (ConvertTo-LFCanonicalJson $j.preset.avatar.crop)){throw 'Local crop evidence does not match the authorized preset.'};$result.render_crop=$j.render_crop}
+ $result
 }
 try{
  $j=Read-LFAvatarJob $dir $Job
@@ -78,8 +80,9 @@ try{
   CheckInputs
   $suffix=[guid]::NewGuid().ToString('N').Substring(0,8);$out="a/$Job/w-$suffix.mp4";$ev=Join-Path $dir "a/$Job/e-$suffix"
   Update @{stage='White Avatar Building';attempt=($j.attempt+1)}
-  $v=New-V2WhiteAvatar -Avatar (Resolve-LFAvatarPath $dir $j.raw_path) -AvatarSha256 $j.raw_sha256 -Narration (Resolve-LFNarrationAsset $dir $j.row.narration.path) -NarrationSha256 $j.row.narration.sha256 -Output (Join-Path $dir $out) -EvidenceDirectory $ev -Crop $j.preset.avatar.crop
-  Update @{output_path=$out;output_sha256=$v.output_sha256;stage='Validating'}
+  $crop=Get-LFLocalAvatarCrop $j
+  $v=New-V2WhiteAvatar -Avatar (Resolve-LFAvatarPath $dir $j.raw_path) -AvatarSha256 $j.raw_sha256 -Narration (Resolve-LFNarrationAsset $dir $j.row.narration.path) -NarrationSha256 $j.row.narration.sha256 -Output (Join-Path $dir $out) -EvidenceDirectory $ev -Crop $crop.applied_crop
+  Update @{output_path=$out;output_sha256=$v.output_sha256;render_crop=$crop;stage='Validating'}
  }elseif($j.stage -eq 'Validating'){
   $path=Resolve-LFAvatarPath $dir $j.output_path
   if((Get-FileHash $path).Hash -ne $j.output_sha256){throw 'White avatar changed.'}

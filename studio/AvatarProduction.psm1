@@ -95,10 +95,21 @@ function Get-LFAvatarRecordedEngine($Job,$Snapshot){
  if($known.Count -gt 1){throw 'Conflicting recorded avatar engines.'}
  if($known.Count){@{type=$known[0]}}else{$null}
 }
+# Presentation-only calibration of a downloaded, authorized video. Do not
+# change the preset, authorization, provider request, price, or narration.
+function Get-LFLocalAvatarCrop($Job){
+ $requested=$Job.preset.avatar.crop
+ $applied=$requested;$calibration='authorized preset'
+ if($Job.preset.avatar.id -eq 'bc8b2a066d92486389f54c87560104e8' -and $Job.engine.type -eq 'heygen-avatar-6-turbo' -and $requested.x -eq 870 -and $requested.y -eq 70 -and $requested.width -eq 640 -and $requested.height -eq 560){
+  $applied=@{x=640;y=150;width=640;height=560};$calibration='Swomitra-BG look 1 / VI Turbo centered; verified 2026-12-17'
+ }
+ @{authorized_crop=$requested;applied_crop=$applied;calibration=$calibration}
+}
 function Assert-LFAvatarArtifactAuthorization($Dir,$Job){
  $a=Read-LFApproval $Dir $Job.authorization 'authorization'
  Assert-LFAvatarJobBinding $a.snapshot $Job -Historical
  $null=Get-LFAvatarRecordedEngine $Job $a.snapshot
+ if($Job.render_crop -and ((ConvertTo-LFCanonicalJson $Job.render_crop.authorized_crop) -ne (ConvertTo-LFCanonicalJson $a.snapshot.avatar_preset.avatar.crop) -or (ConvertTo-LFCanonicalJson $Job.render_crop) -ne (ConvertTo-LFCanonicalJson $Job.validation.render_crop))){throw 'Recorded local crop evidence mismatch.'}
  $receiptPath=Get-LFApprovalPath $Dir $Job.authorization 'consumed'
  if(-not (Test-Path $receiptPath)){throw 'Avatar job authorization was not consumed by the production worker.'}
  $receipt=Get-Content -Raw -Encoding UTF8 $receiptPath|ConvertFrom-Json
@@ -261,7 +272,7 @@ function Start-LFAvatarBatch($Root,$Id){
      $old=Read-LFAvatarJob $dir $oldId
      if(-not $old.engine -and $old.slide -eq $row.number -and $old.row.narration.sha256 -eq $row.narration.sha256 -and (ConvertTo-LFCanonicalJson $old.preset) -eq (ConvertTo-LFCanonicalJson $job.preset)){throw 'Existing matching job has unknown engine. Reconcile metadata before generation.'}
      if((ConvertTo-LFCanonicalJson $old.engine) -eq (ConvertTo-LFCanonicalJson $row.engine) -and $old.row.narration.sha256 -eq $row.narration.sha256 -and (Get-LFTextHash (ConvertTo-LFCanonicalJson $old.preset)) -eq $auth.snapshot.avatar_preset_sha256 -and $old.slide -eq $row.number){
-      if($old.stage -eq 'Avatar Ready' -and $old.validation.passed -and (Test-Path (Resolve-LFAvatarPath $dir $old.output_path)) -and (Get-FileHash (Resolve-LFAvatarPath $dir $old.output_path)).Hash -eq $old.output_sha256){$job.output_path=$old.output_path;$job.output_sha256=$old.output_sha256;$job.stage='Validating';break}
+      if($old.stage -eq 'Avatar Ready' -and $old.validation.passed -and (Test-Path (Resolve-LFAvatarPath $dir $old.output_path)) -and (Get-FileHash (Resolve-LFAvatarPath $dir $old.output_path)).Hash -eq $old.output_sha256){$job.output_path=$old.output_path;$job.output_sha256=$old.output_sha256;if($old.render_crop){$job['render_crop']=$old.render_crop};$job.stage='Validating';break}
       if($old.provider_status -eq 'completed' -and $old.video_id){
        $job.video_id=$old.video_id;$job.submission_intent=$true;$job.provider_status='completed';$job.provider_terminal=$true;$job.audio_asset_id=$old.audio_asset_id;$job.stage='HeyGen Processing'
        if($old.raw_path -and (Test-Path (Resolve-LFAvatarPath $dir $old.raw_path)) -and (Get-FileHash (Resolve-LFAvatarPath $dir $old.raw_path)).Hash -eq $old.raw_sha256){$job.raw_path=$old.raw_path;$job.raw_sha256=$old.raw_sha256;$job.stage='Avatar Downloaded'}

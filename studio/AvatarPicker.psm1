@@ -188,7 +188,7 @@ function Get-LFEngineSettings($Root,$Id){
   }elseif($look){$sync='changed'}
   $cfg=if($p.engine_selection){$p.engine_selection}else{@{intro='avatar_iv';body='avatar_iii';overrides=@()}}
   $calibrated=$p.preset.avatar.id -in @((Get-LFPreset).avatar.id,'3425dc336b42484f86f2cd3ff404a14c')
-  @{version=$p.version;locked=$locked;available=@(Get-LFEngineOptions $p);settings=$cfg;slides=@($p.slides|ForEach-Object {@{number=$_.number;title=$_.title}});catalog_status=$sync;crop_calibrated=$calibrated}
+  @{version=$p.version;locked=$locked;available=@(Get-LFEngineOptions $p);settings=$cfg;slides=@($p.slides|ForEach-Object {@{number=$_.number;title=$_.title}});catalog_status=$sync;crop_calibrated=$calibrated;turbo_crop_calibrated=($p.preset.avatar.id -eq 'bc8b2a066d92486389f54c87560104e8')}
  }
 }
 function Set-LFEngineSettings($Root,$Id,[int]$Version,$Settings){
