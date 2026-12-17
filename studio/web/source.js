@@ -19,7 +19,7 @@ async function chooseSourceFile(){
 async function chooseImportSource(){
  if(sourceBusy)return;
  sourceButtons(true);
- try{const selected=await chooseSourceFile();if(selected){sourceChoice=selected;$('pptx').value=selected.path;}}
+ try{message('Opening PowerPoint file picker...');const selected=await chooseSourceFile();if(selected){sourceChoice=selected;$('pptx').value=selected.path;message('PowerPoint selected. Create the lecture when ready.');}else message('File selection cancelled.');}
  finally{sourceButtons(false);}
 }
 async function createSourceLecture(){
@@ -48,12 +48,12 @@ async function compareSource(chooseDifferent=false){
  const id=project.id;
  try{
   let path='';
-  if(chooseDifferent||!project.source.external_path){const selected=await chooseSourceFile();if(!selected)return;path=selected.path;}
-  const c=await request('/api/source-compare?id='+id,{path});
+  if(chooseDifferent||!project.source.external_path){message('Opening PowerPoint file picker...');const selected=await chooseSourceFile();if(!selected){message('File selection cancelled. No changes made.');return;}path=selected.path;}
+  message('Checking source PowerPoint...');const c=await request('/api/source-compare?id='+id,{path});
   if(project?.id!==id)return;
   if(c.needs_selection)throw Error('Choose another file to locate the source.');
   if(!c.changed&&c.path===project.source.external_path){message('Source PowerPoint is already up to date.');return;}
-  showSourceComparison(c,id);
+  showSourceComparison(c,id);message(c.compatible?'Source comparison ready. Review and confirm the refresh.':'Source is not compatible. Review the comparison; no changes made.',!c.compatible);
  }finally{sourceButtons(false);}
 }
 async function confirmSourceReload(){
@@ -77,5 +77,5 @@ $('choose-import-source').onclick=()=>action(chooseImportSource);
 $('reload-source').onclick=()=>action(()=>compareSource(false));
 $('choose-source').onclick=()=>action(()=>compareSource(true));
 $('source-confirm').onclick=()=>action(confirmSourceReload);
-$('source-cancel').onclick=()=>{sourceComparison=null;$('source-comparison').hidden=true;};
+$('source-cancel').onclick=()=>{sourceComparison=null;$('source-comparison').hidden=true;message('Source refresh cancelled. No changes made.');};
 $('source-folder').onclick=()=>action(async()=>{const result=await request('/api/source-folder?id='+project.id,{});message(result.message);});

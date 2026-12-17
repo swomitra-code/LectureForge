@@ -2,18 +2,18 @@
 // Presentation-only workspace. Existing Studio handlers remain the authority for writes,
 // paid requests, recovery, and source identity. Navigation itself makes no provider calls.
 const studioSteps=['prepare','narration','avatars','production','assemble'];
-let studioProjectId=null,studioStage='prepare',studioSlideSignature='',studioModeBusy=false;
+let studioProjectId=null,studioStage='prepare',studioSlideSignature='',studioModeBusy=false,prepareNumber=null,prepareItems=new Map();
 function studioStore(key,value){try{if(localStorage.getItem(key)!==value)localStorage.setItem(key,value);}catch{}}
 function studioRead(key){try{return localStorage.getItem(key);}catch{return null;}}
 function studioText(id,value){const element=$(id);if(element&&element.textContent!==value)element.textContent=value;}
 function studioDecorateProjectCard(button,p){const title=document.createElement('strong');title.textContent=p.name;const info=document.createElement('small');const last=studioRead(studioStageKey(p.id));info.textContent=p.slides+' slides'+(studioSteps.includes(last)?' · Last viewed: '+last:'');button.replaceChildren(title,info);}
-function studioUpdateMode(){const banner=$('studio-mode-banner');banner.hidden=!offlineQA;if(!offlineQA)return;for(const id of ['generate','narration-test','authorize-preview','confirm-avatars','create-recording','retry-assembly','refresh-avatar-looks']){const button=$(id);button.disabled=true;button.title='Disabled in isolated real-file QA.';}}
+function studioUpdateMode(){const banner=$('studio-mode-banner');banner.hidden=!offlineQA;$('narration-qa-help').hidden=!offlineQA;if(!offlineQA)return;for(const id of ['generate','narration-test','authorize-preview','confirm-avatars','create-recording','retry-assembly','refresh-avatar-looks']){const button=$(id);button.disabled=true;button.title='Disabled in isolated real-file QA.';}}
 function studioOutputMode(p=project){return p?.output_mode==='voice'||(!p?.output_mode&&studioRead('lectureforge-output:'+p?.id)==='voice')?'voice':'avatar';}
 function studioFormatHelp(mode){return mode==='voice'?'Prepare, review narration, then assemble. Avatar generation is not required.':'Prepare, review narration, generate avatars, then assemble.';}
 function studioSyncFormat(){
  if(!project)return;
  const mode=studioOutputMode();$('project-output-mode').value=mode;$('assembly-mode').value=mode;
- studioText('project-format-help',studioFormatHelp(mode));studioText('review-selections',mode==='voice'?'Continue to assembly':'Review avatar plan');
+ studioText('project-format-help',studioFormatHelp(mode));if($('review-selections').dataset.running!=='true')studioText('review-selections',mode==='voice'?'Continue to assembly':'Review avatar plan');
  const jobs=typeof avatarViewProject!=='undefined'&&avatarViewProject===project.id?avatarState:null;
  const hasJobs=!!jobs?.authorized;
  const avatar=document.querySelector('[data-step="avatars"]'),production=document.querySelector('[data-step="production"]');
@@ -70,14 +70,61 @@ function studioNavigate(stage,{scroll=true,persist=true}={}){
 function studioProjectRendered(){
  if(!project)return;
  if(studioProjectId!==project.id){
-  studioProjectId=project.id;studioSlideSignature='';
+  studioProjectId=project.id;studioSlideSignature='';prepareNumber=Number(studioRead('lectureforge-prepare-slide:'+project.id))||null;
   const remembered=Number(studioRead(studioSlideKey(project.id)));
   if(project.slides.some(s=>s.number===remembered&&s.enabled))reviewNumber=remembered;
-  $('studio-slide-filter').value='all';$('studio-job-filter').value='all';$('script-import-status').textContent='Choosing a file imports and saves its scripts automatically. Use headings such as ## Slide 1.';$('script-import').value='';$('script-paste').open=false;
+  $('studio-slide-filter').value='all';$('studio-job-filter').value='all';$('script-import-status').textContent='Choosing a file imports and saves its scripts automatically. Use headings such as ## Slide 1.';$('script-import').value='';$('script-paste').open=false;studioText('prepare-scope-status','');studioText('narration-action-status','');
   const stage=studioRead(studioStageKey(project.id));
   studioNavigate(studioSteps.includes(stage)?stage:'prepare',{scroll:false});
  }
+ studioBuildPrepare();
  studioRefresh();
+}
+function prepareRows(){return [...$('slides').children];}
+function prepareScope(){
+ const rows=prepareRows(),included=rows.filter(r=>r.querySelector('.enabled').checked);
+ const missing=included.filter(r=>!r.querySelector('.script').value.trim()).map(r=>Number(r.dataset.number));
+ return {rows,included,missing};
+}
+function studioBuildPrepare(){
+ const scope=prepareScope(),list=$('prepare-slide-list');list.replaceChildren();prepareItems=new Map();studioText('prepare-scope-status','');
+ for(const row of scope.rows){
+  const n=Number(row.dataset.number),slide=project.slides.find(s=>s.number===n),enabled=row.querySelector('.enabled');
+  const heading=row.querySelector('h3');heading.textContent='Slide '+n+' - '+slide.title;enabled.hidden=true;row.append(enabled);
+  const item=document.createElement('div');item.className='prepare-slide-item';item.dataset.slide=n;
+  const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Include slide '+n+' in media production');check.checked=enabled.checked;
+  const button=document.createElement('button');button.type='button';button.className='secondary prepare-slide-choice';button.dataset.slide=n;
+  const name=document.createElement('strong');name.textContent='Slide '+n+' - '+slide.title;
+  const status=document.createElement('small');button.append(name,status);item.append(check,button);list.append(item);
+  prepareItems.set(n,{row,check,button,status,item});
+  check.onchange=()=>{enabled.checked=check.checked;row.classList.toggle('disabled',!check.checked);changed();studioText('prepare-scope-status','Slide '+n+(check.checked?' included.':' excluded.'));};
+  button.onclick=()=>studioPrepareShow(n);
+ }
+ const initial=scope.rows.find(r=>Number(r.dataset.number)===prepareNumber)||scope.rows.find(r=>r.querySelector('.enabled').checked)||scope.rows[0];
+ if(initial)studioPrepareShow(Number(initial.dataset.number));else studioPrepareRefresh();
+}
+function studioPrepareShow(n,focus=false){
+ const selected=prepareItems.get(n);if(!selected)return;
+ prepareNumber=n;studioStore('lectureforge-prepare-slide:'+project.id,String(n));
+ for(const [number,entry] of prepareItems){entry.row.hidden=number!==n;if(number===n)entry.button.setAttribute('aria-current','true');else entry.button.removeAttribute('aria-current');}
+ studioPrepareRefresh();
+ if(focus){selected.row.scrollIntoView({block:'center'});selected.row.querySelector('.script').focus({preventScroll:true});}
+}
+function studioPrepareRefresh(){
+ if(!project||!prepareItems.size)return;
+ const {included,missing,rows}=prepareScope(),current=prepareItems.get(prepareNumber);
+ studioText('prepare-scope-count',included.length+' of '+rows.length+' included');
+ studioText('prepare-script-count',(included.length-missing.length)+' of '+included.length+(dirty?' included scripts ready (draft)':' included scripts saved'));
+ $('prepare-script-count').dataset.ready=String(included.length>0&&!missing.length);
+ studioText('prepare-missing-scripts',!included.length?'No slides included.':missing.length?'Missing scripts: Slides '+missing.slice(0,12).join(', ')+(missing.length>12?' and '+(missing.length-12)+' more':''):'All included slides have narration scripts.');
+ studioText('prepare-edit-status',typeof saveInFlight!=='undefined'&&saveInFlight?'Saving...':dirty?'Unsaved changes':'Saved');
+ for(const entry of prepareItems.values()){
+  const enabled=entry.row.querySelector('.enabled').checked,hasScript=!!entry.row.querySelector('.script').value.trim();
+  entry.check.checked=enabled;entry.item.dataset.included=String(enabled);entry.status.dataset.state=!enabled?'excluded':hasScript?'ready':'missing';
+  const label=!enabled?(hasScript?'Excluded · script retained':'Excluded'):hasScript?'Included · script ready':'Included · missing script';
+  if(entry.status.textContent!==label)entry.status.textContent=label;
+ }
+ if(current)studioText('prepare-current-scope',current.check.checked?'Included in media production':'No new media on this slide. Script is retained.');
 }
 function studioSlideState(s){
  const n=narration?.slides?.find(x=>x.number===s.number);
@@ -87,6 +134,8 @@ const studioStatusLabels={selected:'Selected',failed:'Needs attention',review:'R
 function studioSlides(){
  if(!project)return;
  const enabled=project.slides.filter(s=>s.enabled), filter=$('studio-slide-filter').value;
+ if(!narration){const loading='loading:'+project.id;if(studioSlideSignature!==loading){studioSlideSignature=loading;$('studio-slide-list').replaceChildren();}studioText('studio-filter-count','Checking saved narration...');for(const b of $('slide-filter-buttons').querySelectorAll('button'))b.disabled=true;$('review-slide').disabled=true;$('review-panel').hidden=true;$('studio-review-empty').hidden=false;studioText('studio-review-empty','Checking saved narration...');return;}
+ for(const b of $('slide-filter-buttons').querySelectorAll('button'))b.disabled=false;$('review-slide').disabled=!enabled.length;$('review-panel').hidden=!enabled.length;studioText('studio-review-empty',enabled.length?'Select an included slide to review its narration.':'No slides included. Return to Prepare to choose slides.');
  const signature=JSON.stringify([project.id,project.source.sha256,filter,enabled.map(s=>[s.number,s.title,studioSlideState(s)])]);
  const list=$('studio-slide-list');
  if(signature!==studioSlideSignature){
@@ -99,18 +148,33 @@ function studioSlides(){
    const image=document.createElement('img');image.alt='';image.loading='lazy';image.src='/api/thumbnail?id='+encodeURIComponent(project.id)+'&slide='+s.number+'&source='+encodeURIComponent(project.source.sha256);image.onerror=()=>{image.hidden=true;let tries=Number(image.dataset.retries||0);if(tries<3){image.dataset.retries=String(tries+1);setTimeout(()=>{if(image.isConnected){image.hidden=false;image.src=image.src;}},4000);}};
    const name=document.createElement('strong');name.textContent='Slide '+s.number+' · '+s.title;
    const status=document.createElement('small');status.textContent=studioStatusLabels[state];button.append(image,name,status);
-   button.onclick=()=>{reviewNumber=s.number;$('review-panel').hidden=false;renderReview();studioRefresh();};
+   button.onclick=()=>studioSelectReview(s.number);
    list.append(button);
    if(priorFocus===String(s.number))button.focus({preventScroll:true});
   }
   if(!list.children.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='No slides match this filter.';list.append(empty);}
  }
  for(const button of list.querySelectorAll('button')){if(Number(button.dataset.slide)===reviewNumber)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');}
+ const count=enabled.filter(s=>studioMatches(s,filter)).length;studioText('studio-filter-count',count+' of '+enabled.length+' included slides shown');
+ for(const b of $('slide-filter-buttons').querySelectorAll('button')){const f=b.dataset.filter,n=enabled.filter(s=>studioMatches(s,f)).length;b.setAttribute('aria-pressed',String(f===filter));studioTextButton(b,({all:'All',attention:'To review',approved:'Selected'})[f]+' ('+n+')');}
+ const offFilter=enabled.some(s=>s.number===reviewNumber&&!studioMatches(s,filter));$('studio-filter-current').hidden=!offFilter;if(offFilter)studioText('studio-filter-current','Reviewing Slide '+reviewNumber+' (outside this list filter).');
  if(enabled.some(s=>s.number===reviewNumber))studioStore(studioSlideKey(project.id),String(reviewNumber));
  $('studio-review-empty').hidden=enabled.length>0&&!$('review-panel').hidden;
  if(!enabled.length)$('review-panel').hidden=true;const selected=narration?.slides?.find(s=>s.number===reviewNumber)?.selected_take;
  [...$('takes').children].forEach((card,i)=>{card.dataset.selected=String(selected===i+1);});
 
+}
+function studioTextButton(b,text){if(b.textContent!==text)b.textContent=text;}
+function studioMatches(s,f){return f==='all'||f==='approved'&&studioSlideState(s)==='selected'||f==='attention'&&studioSlideState(s)!=='selected';}
+function studioSelectReview(n,{keepFilter=false}={}){
+ const s=project?.slides.find(s=>s.enabled&&s.number===n);if(!s)return;
+ if(!keepFilter&&!studioMatches(s,$('studio-slide-filter').value))$('studio-slide-filter').value='all';
+ reviewNumber=n;$('review-panel').hidden=false;renderReview();studioRefresh();
+}
+function studioFilterReview(f){
+ $('studio-slide-filter').value=f;
+ const matches=project?.slides.filter(s=>s.enabled&&studioMatches(s,f))||[];
+ if(matches.length&&!matches.some(s=>s.number===reviewNumber))studioSelectReview(matches[0].number,{keepFilter:true});else studioSlides();
 }
 function studioPlacementPreview(){
  if(!project||studioStage!=='assemble')return;const n=Number($('placement-slide').value),preview=$('studio-placement-preview'),img=$('studio-placement-slide-image'),outline=$('studio-placement-outline');
@@ -132,10 +196,9 @@ function studioRefresh(){
  const selected=enabled.filter(s=>studioSlideState(s)==='selected').length;
  studioText('studio-project-facts',project.source.original_name+' · '+enabled.length+' of '+project.slides.length+' slides enabled');
  studioText('step-prepare',withScripts+' / '+enabled.length+' scripts');
- studioText('prepare-script-count',withScripts+' of '+enabled.length+' scripts saved');$('prepare-script-count').dataset.ready=String(enabled.length>0&&withScripts===enabled.length);
- const missing=enabled.filter(s=>!s.script?.trim()).map(s=>s.number);studioText('prepare-missing-scripts',!enabled.length?'No enabled slides.':missing.length?'Missing scripts: Slides '+missing.slice(0,12).join(', ')+(missing.length>12?' and '+(missing.length-12)+' more':''):'All enabled slides have saved scripts.');
+ if(studioStage==='prepare')studioPrepareRefresh();
  studioSyncFormat();
- studioText('step-narration',selected+' / '+enabled.length+' selected');
+ studioText('step-narration',narration?selected+' / '+enabled.length+' selected':'Loading narration...');
  $('saved').dataset.dirty=String(dirty);
  const a=typeof avatarViewProject!=='undefined'&&avatarViewProject===project.id?avatarState:null;
  const reviewed=typeof selectionProjectId!=='undefined'&&selectionProjectId===project.id?selectionReview:null;
@@ -159,7 +222,10 @@ function studioRestoreReview(){
  if(studioStage==='narration'&&project?.slides.some(s=>s.enabled)){$('review-panel').hidden=false;renderReview();}
 }
 for(const button of document.querySelectorAll('[data-step],[data-go]'))button.addEventListener('click',()=>studioNavigate(button.dataset.step||button.dataset.go));
-$('studio-edit-script').addEventListener('click',()=>{if(!project)return;const number=reviewNumber;studioNavigate('prepare',{scroll:false});$('studio-script-editor').open=true;const row=[...$('slides').children].find(r=>Number(r.dataset.number)===number);if(row){row.scrollIntoView({block:'center'});row.querySelector('.script')?.focus({preventScroll:true});}});$('studio-slide-filter').addEventListener('change',studioSlides);for(const id of ['placement-slide','placement-left','placement-top','placement-width'])$(id).addEventListener('input',studioPlacementPreview);
+$('studio-edit-script').addEventListener('click',()=>{if(!project)return;const number=reviewNumber;studioNavigate('prepare',{scroll:false});studioPrepareShow(number,true);});$('studio-slide-filter').addEventListener('change',()=>studioFilterReview($('studio-slide-filter').value));for(const b of $('slide-filter-buttons').querySelectorAll('button'))b.onclick=()=>studioFilterReview(b.dataset.filter);
+async function prepareContinue(){if(!project)return;const {included,missing}=prepareScope();if(!included.length)throw Error('Include at least one slide before continuing.');if(missing.length){studioPrepareShow(missing[0],true);throw Error('Add narration scripts to included slides before continuing (missing: '+missing.join(', ')+').');}await save();studioNavigate('narration');message('Slides and scripts saved. Continue by generating or reviewing narration.');}
+for(const id of ['prepare-continue','prepare-continue-bottom'])$(id).onclick=()=>runButton($(id),'Saving...',prepareContinue);
+$('prepare-save').onclick=()=>runButton($('prepare-save'),'Saving...',async()=>{if(!dirty){message('All slide choices and scripts are already saved.');return;}await save();});for(const id of ['placement-slide','placement-left','placement-top','placement-width'])$(id).addEventListener('input',studioPlacementPreview);
 $('studio-job-filter').addEventListener('change',studioFilterJobs);
 $('new-output-mode').addEventListener('change',()=>studioText('new-format-help',studioFormatHelp($('new-output-mode').value)));
 $('project-output-mode').addEventListener('change',()=>action(async()=>{const mode=$('project-output-mode').value;try{await studioSetFormat(mode);}finally{studioSyncFormat();}}));

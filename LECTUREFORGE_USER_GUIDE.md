@@ -10,10 +10,7 @@ keys. Keep API keys out of scripts, lecture files, and browser fields.
 ## Workspace navigation (UI redesign branch)
 
 Choose the lecture format when creating a lecture, or change it in Prepare or Assemble. Avatar + narration uses five stages; voice-only uses Prepare, Narration and Assemble, with no avatar authorization required. Studio remembers your most recently viewed stage and
-slide in this browser. Click the slide thumbnails or filter slides by selection
-status, then choose the preferred take. Optional auto-advance moves to the next
-slide only after a selection is saved. Edit this script opens the existing editor
-for that slide; save changes before generating replacement takes. Ctrl+S invokes
+slide in each browser workspace. Prepare has a slide checklist and one script editor. Check a slide to include it in media production; excluded slides remain in the original and output PowerPoint without newly inserted media. Click a title to edit its script. Save changes or Save & continue (which checks that every included slide has a script before navigating). In Narration, the All, To review and Selected buttons filter the thumbnail list. Go to slide opens the chosen slide directly and clears an incompatible filter. Optional auto-advance moves to the next slide only after a selection is saved. Edit this script opens the matching Prepare editor. Buttons show progress and action feedback, including when there is nothing to save or refresh is requested. Ctrl+S invokes
 Save Changes. Main engine choices open when entering Avatars; the avatar gallery, per-slide overrides and precise numeric placement stay expandable. Production
 filters isolate exceptions; the existing local retry and paid authorization rules
 are unchanged. Avatar placement is visible in Assemble (or use Adjust avatar placement from Avatars). Drag the guide or its lower-right corner; releasing saves the per-slide position or size automatically. Reset restores the project default. Use Precise position and size for numeric entry or keyboard access. The placement rectangle is a guide: verify the real avatar crop in PowerPoint. See studio/WORKSPACE_UI.md for isolated QA and preview instructions.

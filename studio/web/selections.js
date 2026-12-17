@@ -60,7 +60,7 @@ async function reviewSelections(){
  await request('/api/selection-review?id='+project.id,{expected:selectionReview.current.binding_sha256,phase:'review'});
  await loadSelectionReview();$('review-panel').hidden=true;$('selection-summary').hidden=false;if(typeof studioNavigate==='function')studioNavigate('avatars');$('selection-summary').scrollIntoView({block:'start'});
 }
-$('review-selections').onclick=$('review-production').onclick=()=>action(reviewSelections);
+for(const id of ['review-selections','review-production'])$(id).onclick=()=>typeof runButton==='function'?runButton($(id),'Checking selections...',reviewSelections):action(reviewSelections);
 $('authorize-preview').onclick=()=>action(async()=>{
  if(selectionBusy)return;selectionBusy=true;renderSelectionReview();
  try{await save();await loadSelectionReview();await request('/api/selection-review?id='+project.id,{expected:selectionReview.current.binding_sha256,phase:'confirmation'});await loadSelectionReview();$('authorization-confirmation').scrollIntoView({block:'start'});}finally{selectionBusy=false;renderSelectionReview();}

@@ -116,7 +116,7 @@ async function createRecording(){
  finally{assemblySubmitting=false;await loadAssembly();if(!submitted){$('create-recording').disabled=offlineQA||dirty||!assemblyReady?.ready;if(failure)$('assembly-progress').textContent=failure;}}
 }
 $('assembly-mode').onchange=()=>action(async()=>{if(!project)return;const mode=$('assembly-mode').value;try{await studioSetFormat(mode);}finally{studioSyncFormat();}});
-$('check-assembly').onclick=()=>action(checkAssembly);$('create-recording').onclick=$('retry-assembly').onclick=()=>action(createRecording);$('placement-slide').onchange=()=>{if(placementDraft?.id===project?.id&&(placementDraft.dirty||placementSaving)){$('placement-slide').value=String(placementDraft.slide);placementStatus('Save or discard the pending placement before changing slides.');}else placementForm();};
+$('check-assembly').onclick=()=>typeof runButton==='function'?runButton($('check-assembly'),'Checking...',async()=>{await checkAssembly();message(assemblyReady?.ready?'Readiness check passed.':'Readiness check complete. Review the listed requirements.',false);}):action(checkAssembly);$('create-recording').onclick=$('retry-assembly').onclick=()=>action(createRecording);$('placement-slide').onchange=()=>{if(placementDraft?.id===project?.id&&(placementDraft.dirty||placementSaving)){$('placement-slide').value=String(placementDraft.slide);placementStatus('Save or discard the pending placement before changing slides.');}else placementForm();};
 async function savePlacement(reset){
  if(placementSaving||!project||assemblyMode()!=='avatar')return;
  if(!assemblyReady||assemblyProject!==project.id)await checkAssembly();

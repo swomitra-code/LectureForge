@@ -64,3 +64,31 @@ main{padding-top:14px}
 #studio-mode-banner{padding:10px 14px;margin:0 0 12px;background:#fff3cc;color:#694700;border:1px solid #e6c978;border-radius:8px;font-weight:700;line-height:1.45;font-size:13px}
 
 .preview-error{padding:10px 12px;border:1px solid #e2c58b;border-radius:7px;background:#fffae9;color:#744e13;font-size:13px;overflow-wrap:anywhere;margin:8px 0}
+
+/* Prepare: choose production scope and edit one script without expanding a long deck. */
+.script-import-strip{padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:14px}.script-import-row{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:18px;align-items:center}.script-import-row label{margin:4px 0}.script-import-row #script-import-status{margin:4px 0}.prepare-scope-heading h3{font-size:17px}@media(max-width:760px){.script-import-row{display:block}}
+#prepare-scope-count{font-size:13px;font-weight:650;color:var(--teal)}
+#prepare-scope-status,#prepare-edit-status,#narration-action-status{font-size:13px;color:var(--muted);font-weight:600;max-width:100%;overflow-wrap:anywhere}
+.prepare-scope-actions{margin:8px 0 12px}.prepare-scope-actions button{font-size:13px;padding:8px 12px}
+.prepare-editor-layout{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,1.8fr);gap:16px;align-items:start}
+.prepare-slide-navigator{max-height:410px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#f9fbfb;min-width:0}
+#prepare-slide-list{display:grid;padding:6px;gap:5px}
+.prepare-slide-item{display:grid;grid-template-columns:23px minmax(0,1fr);gap:6px;align-items:center;padding:3px;border-radius:7px}
+.prepare-slide-item input{margin:0 0 0 3px;cursor:pointer}.prepare-slide-item button{display:grid;gap:4px;padding:9px 10px;text-align:left;width:100%;min-width:0;white-space:normal}
+.prepare-slide-item button strong,.prepare-slide-item button small{overflow-wrap:anywhere}
+.prepare-slide-item button strong{font-size:13px}.prepare-slide-item button small{font-size:11.5px;font-weight:500;color:var(--muted)}
+.prepare-slide-item button[aria-current="true"]{border-color:#83b7b5;background:var(--soft);box-shadow:inset 3px 0 var(--teal)}
+.prepare-slide-item small[data-state="ready"]{color:var(--success)}.prepare-slide-item small[data-state="missing"]{color:#92530f}.prepare-slide-item[data-included="false"] button{background:#f4f6f6;color:var(--muted)}
+.prepare-script-workspace{min-width:0}.prepare-script-workspace #slides .slide{margin:0;box-shadow:none;background:white;padding:14px;border:1px solid var(--line)}.prepare-script-workspace #slides .slide.disabled{opacity:1}
+.prepare-script-workspace #slides h3{font-size:16px;overflow-wrap:anywhere}.prepare-script-workspace #slides textarea{min-height:155px}
+#prepare-current-scope{margin:0 0 8px}
+#action-feedback{position:fixed;right:20px;bottom:20px;z-index:1000;display:flex;align-items:center;gap:12px;max-width:min(460px,calc(100vw - 24px));padding:13px 15px;border-radius:10px;background:#e6f4ec;color:#1e6547;border:1px solid #bedecb;box-shadow:0 4px 22px #1639432b;font-size:13px;font-weight:650}
+#action-feedback.error{background:#fff1f1;color:var(--danger);border-color:#e6bfc2}#action-feedback button{font-size:11px;padding:6px 9px;flex-shrink:0}#action-feedback-text{overflow-wrap:anywhere}
+button:active:not(:disabled){transform:translateY(1px)}button[aria-busy="true"]{cursor:progress}
+.slide-nav-head h3{font-size:15px;margin-bottom:8px}.filter-label{font-size:11px;font-weight:650;color:var(--muted)}
+#slide-filter-buttons{display:grid;gap:4px;margin:5px 0}#slide-filter-buttons button{padding:5px 8px;text-align:left;font-size:12px;font-weight:550}
+#slide-filter-buttons button[aria-pressed="true"]{background:var(--soft);color:var(--teal);border-color:#83b7b5;font-weight:700}
+#studio-filter-count,#studio-filter-current{font-size:11px;margin:5px 0;line-height:1.35}
+#review-slide{min-width:0;text-overflow:ellipsis}
+#takes article[data-selected="true"] .select-take{background:#e6f4ec;border:1px solid #55947a;color:#1e6547;opacity:1}
+@media(max-width:760px){.prepare-editor-layout{display:block}.prepare-slide-navigator{max-height:210px;margin-bottom:13px}#action-feedback{right:12px;bottom:12px}.slide-nav-head{display:block}.slide-nav-head h3{font-size:14px;margin:0}.slide-navigator{max-height:310px}#slide-filter-buttons{display:flex;flex-wrap:wrap}#slide-filter-buttons button{flex:1 0 auto;text-align:center}.slide-nav-head .jump-label{margin-top:8px!important}#review-slide{width:100%}}
