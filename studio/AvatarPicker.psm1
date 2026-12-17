@@ -16,7 +16,7 @@ function Get-LFPrivateAvatarLooks($Root){
    if([uri]::TryCreate([string]$look.preview_image_url,[UriKind]::Absolute,[ref]$u) -and $u.Scheme -eq 'https' -and $u.Host -in @('resource2.heygen.ai','files2.heygen.ai') -and $u.IsDefaultPort -and -not $u.UserInfo){$preview=$u.AbsoluteUri}
    $name=[string]$look.name
    if([string]::IsNullOrWhiteSpace($name)){$name=[string]$look.id}
-   $items+=@{id=[string]$look.id;name=$name;group_id=[string]$look.group_id;type=[string]$look.avatar_type;status=[string]$look.status;orientation=[string]$look.preferred_orientation;preview=$preview;selectable=($look.status -eq 'completed' -and $look.preferred_orientation -eq 'landscape' -and 'avatar_iv' -in $look.supported_api_engines -and 'avatar_iii' -in $look.supported_api_engines)}
+   $items+=@{id=[string]$look.id;name=$name;group_id=[string]$look.group_id;type=[string]$look.avatar_type;status=[string]$look.status;orientation=[string]$look.preferred_orientation;preview=$preview;engines=@(@('avatar_iv','avatar_iii','avatar_v','heygen-avatar-6-turbo','heygen-avatar-6')|Where-Object {$_ -in $look.supported_api_engines});selectable=($look.status -eq 'completed' -and $look.preferred_orientation -eq 'landscape' -and 'avatar_iv' -in $look.supported_api_engines -and 'avatar_iii' -in $look.supported_api_engines)}
   }
   if(-not $r.has_more){return @($items)}
   if(-not $r.next_token -or $r.next_token -eq $cursor){throw 'HeyGen avatar pagination returned an invalid cursor.'}
@@ -65,7 +65,10 @@ function Set-LFVerifiedAvatarOnProject($Project,$Look){
  if($Look.id -eq '3425dc336b42484f86f2cd3ff404a14c'){$Project.preset.avatar.crop.x=640;$Project.preset.avatar.crop.y=150}
  if($Project.engine_selection){$Project.PSObject.Properties.Remove('engine_selection')}
  $Project.preset.avatar.name=if($Look.id -eq $base.avatar.id){$base.avatar.name}else{$Look.name}
- $choice=[pscustomobject]@{id=$Look.id;name=$Project.preset.avatar.name;status='completed';orientation='landscape';engines=@('avatar_iii','avatar_iv')}
+ $engines=@(@('avatar_iv','avatar_iii','avatar_v','heygen-avatar-6-turbo','heygen-avatar-6')|Where-Object {$_ -in $Look.engines})
+ $verified='avatar_iv' -in $engines -and 'avatar_iii' -in $engines
+ if(-not $verified){$engines=@('avatar_iv','avatar_iii')}
+ $choice=[pscustomobject]@{id=$Look.id;name=$Project.preset.avatar.name;status='completed';orientation='landscape';engines=@($engines);engines_verified=$verified}
  $Project|Add-Member NoteProperty avatar_choice $choice -Force
  Assert-LFSupportedAvatarPreset (Get-LFAvatarPreset $Project) $Project
 }
@@ -160,10 +163,32 @@ function New-LFAvatarVersion($Root,$Id,[int]$Version,[string]$LookId){
  New-LFAvatarVersionFromLook $Root $Id $Version $look
 }
 function Get-LFEngineSettings($Root,$Id){
- Invoke-LFProjectLock $Root $Id {param($dir)
+ $initial=Invoke-LFProjectLock $Root $Id {param($dir)
   $p=Read-LFProject $Root $Id
+  @{id=$p.preset.avatar.id;version=$p.version;locked=(Test-LFAvatarChoiceLocked $dir)}
+ }
+ $look=$null;$sync='locked'
+ if(-not $initial.locked){
+  try{$look=Resolve-LFPrivateAvatarLook $Root $initial.id;$sync='current'}catch{$sync='unavailable'}
+ }
+ Invoke-LFProjectLock $Root $Id {param($dir)
+  $p=Read-LFProject $Root $Id;$locked=Test-LFAvatarChoiceLocked $dir
+  if($locked){$sync='locked'}
+  elseif($look -and $initial.version -eq $p.version -and $look.id -eq $p.preset.avatar.id){
+   $engines=@($look.engines)
+   if('avatar_iv' -in $engines -and 'avatar_iii' -in $engines){
+    $choice=[pscustomobject]@{id=$look.id;name=$p.preset.avatar.name;status='completed';orientation='landscape';engines=$engines;engines_verified=$true}
+    # Metadata-only refresh: never change source, narration, avatar preset, queued
+    # work or authorization. Project version remains unchanged for unsaved UI edits.
+    if((ConvertTo-LFCanonicalJson $p.avatar_choice) -ne (ConvertTo-LFCanonicalJson $choice)){
+     $p|Add-Member NoteProperty avatar_choice $choice -Force
+     Write-LFJson (Join-Path $dir 'project.json') $p
+    }
+   }else{$sync='unavailable'}
+  }elseif($look){$sync='changed'}
   $cfg=if($p.engine_selection){$p.engine_selection}else{@{intro='avatar_iv';body='avatar_iii';overrides=@()}}
-  @{version=$p.version;locked=(Test-LFAvatarChoiceLocked $dir);available=@(Get-LFEngineOptions $p);settings=$cfg;slides=@($p.slides|ForEach-Object {@{number=$_.number;title=$_.title}})}
+  $calibrated=$p.preset.avatar.id -in @((Get-LFPreset).avatar.id,'3425dc336b42484f86f2cd3ff404a14c')
+  @{version=$p.version;locked=$locked;available=@(Get-LFEngineOptions $p);settings=$cfg;slides=@($p.slides|ForEach-Object {@{number=$_.number;title=$_.title}});catalog_status=$sync;crop_calibrated=$calibrated}
  }
 }
 function Set-LFEngineSettings($Root,$Id,[int]$Version,$Settings){
@@ -172,7 +197,7 @@ function Set-LFEngineSettings($Root,$Id,[int]$Version,$Settings){
   if($p.version -ne $Version){throw 'Project changed. Refresh engine settings.'}
   if(Test-LFAvatarChoiceLocked $dir){throw 'Engines locked after paid authorization or media generation.'}
   $available=@(Get-LFEngineOptions $p)
-  if($Settings.intro -notin $available -or $Settings.body -notin $available){throw 'Choose an engine validated for this avatar.'}
+  if($Settings.intro -notin $available -or $Settings.body -notin $available){throw 'Choose an engine available for this avatar.'}
   $seen=@{};$overrides=@(foreach($o in $Settings.overrides){if([string]$o.number -notmatch '^[1-9][0-9]*$' -or $o.number -notin $p.slides.number -or $seen.ContainsKey([int]$o.number) -or $o.engine -notin $available){throw 'Invalid slide engine override.'};$seen[[int]$o.number]=$true;@{number=[int]$o.number;engine=[string]$o.engine}})
   $p|Add-Member NoteProperty engine_selection ([pscustomobject]@{intro=[string]$Settings.intro;body=[string]$Settings.body;overrides=$overrides}) -Force
   $p.version++;Write-LFJson (Join-Path $dir 'project.json') $p

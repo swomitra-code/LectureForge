@@ -112,10 +112,11 @@ async function loadAvatarPicker(){
 }
 $('refresh-avatar-looks').onclick=()=>action(loadAvatarPicker);
 $('avatar-picker').ontoggle=()=>{if($('avatar-picker').open)action(loadAvatarPicker);};
-let engineProject=null, engineSettings=null;
+let engineProject=null, engineSettings=null,engineLoading=null;
 async function loadEngineSettings(){
- if(!project)return;
- const id=project.id,d=await request('/api/engine-settings?id='+id,{});
+ if(!project||engineLoading===project.id)return;
+ const id=project.id;engineLoading=id;let d;
+ try{d=await request('/api/engine-settings?id='+id,{});}finally{if(engineLoading===id)engineLoading=null;}
  if(project?.id!==id)return;
  engineProject=id;engineSettings=d;
  const fill=(sel,value,inherit=false)=>{
@@ -128,7 +129,7 @@ async function loadEngineSettings(){
  const list=$('engine-overrides');list.replaceChildren();
  for(const slide of d.slides){const label=document.createElement('label');label.style.display='block';label.textContent='Slide '+slide.number+': '+slide.title+' ';const sel=document.createElement('select');sel.dataset.slide=slide.number;fill(sel,(d.settings.overrides||[]).find(o=>o.number===slide.number)?.engine,true);label.append(sel);list.append(label);}
  $('engine-save').disabled=d.locked;
- $('engine-status').textContent=d.locked?'Engine choices are locked for authorized production.':d.available.length===5?'All five engines validated for this look. Costs update after saving.':'Avatar III and IV available. Select the calibrated swomitra -- 1 look to use V and VI.';
+ $('engine-status').textContent=d.locked?'Engine choices are locked for authorized production. Choose an avatar version to change them.':(d.catalog_status==='current'?'HeyGen-compatible engines: ':'Previously verified engines: ')+d.available.map(type=>avatarEngineLabel({type})).join(', ')+'. Costs update after saving.'+(d.catalog_status==='unavailable'?' Live compatibility check unavailable; try Refresh engine choices.':'')+(d.crop_calibrated===false?' This avatar has not been crop-calibrated; check a one-slide render before batching.':'');
 }
 $('engine-picker').ontoggle=()=>{if($('engine-picker').open)action(loadEngineSettings);};
 $('engine-refresh').onclick=()=>action(loadEngineSettings);

@@ -14,9 +14,16 @@ function ConvertTo-LFCanonicalJson($Value){
 }
 # Engine policy is derived only from authoritative slide metadata, never media paths.
 function Get-LFEngineOptions($Project){
- $ids=@('avatar_iv','avatar_iii')
- if($Project.preset.avatar.id -eq '3425dc336b42484f86f2cd3ff404a14c' -and $Project.preset.avatar.crop.x -eq 640 -and $Project.preset.avatar.crop.y -eq 150){$ids+=@('avatar_v','heygen-avatar-6-turbo','heygen-avatar-6')}
- $ids
+ $known=@('avatar_iv','avatar_iii','avatar_v','heygen-avatar-6-turbo','heygen-avatar-6')
+ # Modern choices record only engines actually reported by the private HeyGen catalog.
+ # Crop is an independent visual calibration concern, not provider engine compatibility.
+ $choice=$Project.avatar_choice
+ if($choice -and $choice.engines_verified -eq $true -and $choice.id -eq $Project.preset.avatar.id -and $choice.status -eq 'completed' -and $choice.orientation -eq 'landscape'){
+  return @($known|Where-Object {$_ -in $choice.engines})
+ }
+ # Keep historical approved settings readable without changing their receipts.
+ if($Project.preset.avatar.id -eq '3425dc336b42484f86f2cd3ff404a14c' -and $Project.preset.avatar.crop.x -eq 640 -and $Project.preset.avatar.crop.y -eq 150){return $known}
+ @('avatar_iv','avatar_iii')
 }
 function Get-LFAvatarEngineLabel($Engine){@{avatar_iv='Avatar IV';avatar_iii='Avatar III';avatar_v='Avatar V';'heygen-avatar-6-turbo'='Avatar VI Turbo';'heygen-avatar-6'='Avatar VI Pro'}[[string]$Engine.type]}
 function Assert-LFEngineShape($Number,$Engine){
@@ -32,7 +39,7 @@ function Get-LFAvatarEngine($Number,$Project=$null){
   $override=@($cfg.overrides|Where-Object number -eq $Number)
   if($override.Count -gt 1){throw 'Duplicate engine override.'}
   if($override.Count -eq 1){$type=$override[0].engine}
-  if($type -notin @(Get-LFEngineOptions $Project)){throw 'Engine not validated for the selected avatar.'}
+  if($type -notin @(Get-LFEngineOptions $Project)){throw 'Engine not available for the selected avatar.'}
  }
  @{type=$type}
 }

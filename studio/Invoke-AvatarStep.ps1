@@ -49,7 +49,7 @@ try{
    ProviderAllowed
    $look=Request GET ('/v3/avatars/looks/'+$j.preset.avatar.id)
    if($look.id -ne $j.preset.avatar.id -or $look.status -ne 'completed'){throw 'Approved avatar is unavailable.'}
-   if($j.preset.avatar.id -ne (Get-LFPreset).avatar.id -and ($look.preferred_orientation -ne 'landscape' -or $j.engine.type -notin $look.supported_api_engines)){throw 'Selected avatar no longer supports the authorized engine or landscape orientation.'}
+   if(($j.preset.avatar.id -ne (Get-LFPreset).avatar.id -or $j.engine.type -notin @('avatar_iv','avatar_iii')) -and ($look.preferred_orientation -ne 'landscape' -or $j.engine.type -notin $look.supported_api_engines)){throw 'Selected avatar no longer supports the authorized engine or landscape orientation.'}
    if(-not $j.audio_asset_id){Update @{provider_calls=($j.provider_calls+1)};$asset=Send-LFHeyGenAudio (Resolve-LFNarrationAsset $dir $j.row.narration.path);Update @{audio_asset_id=$asset}}
    CheckInputs
    if($j.submission_intent){throw 'Submission uncertain; reconcile existing job. Never resubmit.'}

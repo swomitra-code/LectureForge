@@ -62,4 +62,13 @@ try{
 }finally{Remove-Item -LiteralPath $fixture -Recurse -Force}
 
 
+$p=[pscustomobject]@{preset=Get-LFPreset;avatar_choice=$null}
+$p.preset.avatar.id='dddddddddddddddddddddddddddddddd'
+$p.avatar_choice=[pscustomobject]@{id=$p.preset.avatar.id;status='completed';orientation='landscape';engines=@('avatar_iv','avatar_iii','heygen-avatar-6-turbo','unknown');engines_verified=$true}
+Check 'New verified look exposes only recognized provider-compatible engines' (('heygen-avatar-6-turbo' -in @(Get-LFEngineOptions $p)) -and 'unknown' -notin @(Get-LFEngineOptions $p) -and 'avatar_v' -notin @(Get-LFEngineOptions $p))
+$p.avatar_choice.engines_verified=$false
+Check 'Unverified choice does not unlock Turbo' ('heygen-avatar-6-turbo' -notin @(Get-LFEngineOptions $p))
+$p.avatar_choice.engines_verified=$true;$p.avatar_choice.id='eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+Check 'Mismatched avatar identity cannot unlock Turbo' ('heygen-avatar-6-turbo' -notin @(Get-LFEngineOptions $p))
+
 "$count checks passed; no provider transport invoked."

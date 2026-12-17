@@ -23,7 +23,7 @@ try{
  function Post($route,$body){Invoke-RestMethod ($url+$route) -Method Post -Headers $h -ContentType 'application/json' -Body (ConvertTo-Json $body -Compress) -TimeoutSec 60}
  $catalog=Post ("api/avatar-looks?id=$id") @{}
  Check 'Live catalog returns locked project with fresh group labels' ($catalog.locked -and $catalog.group_names_synced -and @($catalog.looks|Where-Object group_name).Count -gt 0)
- $look=$catalog.looks|Where-Object {$_.selectable -and $_.id -ne $catalog.selected_id}|Select-Object -First 1
+ $look=$catalog.looks|Where-Object {$_.selectable -and $_.id -ne $catalog.selected_id -and 'heygen-avatar-6-turbo' -in $_.engines}|Select-Object -First 1
  Check 'New real HeyGen avatar can be selected' ([bool]$look)
  $body=@{version=$catalog.version;look_id=$look.id;confirm=$false}
  $blocked=$false;try{$null=Post ("api/avatar-version?id=$id") $body}catch{$blocked=$true}
@@ -34,6 +34,22 @@ try{
  Check 'New version stays in the original lecture folder' (@((Get-LFLibrary $root).assignments|Where-Object {$_.project_id -eq $p.id -and $_.folder_id -eq $folder}).Count -eq 1)
  $review=Invoke-RestMethod ($url+'api/selections?id='+$p.id) -TimeoutSec 30
  Check 'New version is ready for fresh review and no jobs have started' ($review.current.snapshot.can_authorize -and $review.authorization_status -eq 'not authorized' -and $review.current.snapshot.expected_new_provider_jobs -gt 0 -and -not (Test-Path (Join-Path (Get-LFProjectPath $root $p.id) 'avatar-queue.json')))
+ # Simulate a version created before the engine capability patch, as in production.
+ $newDir=Get-LFProjectPath $root $p.id
+ $legacy=Read-LFProject $root $p.id;$legacy.avatar_choice.engines=@('avatar_iii','avatar_iv')
+ $legacy.avatar_choice.PSObject.Properties.Remove('engines_verified')
+ Write-LFJson (Join-Path $newDir 'project.json') $legacy
+ $current=Post ('api/engine-settings?id='+$p.id) @{}
+ Check 'Refresh migrates legacy choices and enables provider-reported VI Turbo' ($current.catalog_status -eq 'current' -and 'heygen-avatar-6-turbo' -in $current.available -and $current.version -eq $legacy.version)
+ Check 'Crop warning is independent of provider engine compatibility' ($look.id -eq '3425dc336b42484f86f2cd3ff404a14c' -or $look.id -eq (Get-LFPreset).avatar.id -or $current.crop_calibrated -eq $false)
+ $select=Post ('api/engine-choice?id='+$p.id) @{version=$current.version;settings=@{intro='heygen-avatar-6-turbo';body='avatar_iii';overrides=@()}}
+ $plan=Invoke-RestMethod ($url+'api/selections?id='+$p.id) -TimeoutSec 30
+ $first=$plan.current.snapshot.slides|Where-Object number -eq 1|Select-Object -First 1
+ Check 'VI Turbo saved in the production plan and price uses Turbo rate' ($select.engine_selection.intro -eq 'heygen-avatar-6-turbo' -and $first.engine.type -eq 'heygen-avatar-6-turbo' -and $first.cost_estimate.maximum_usd -eq [math]::Round($first.narration.duration_seconds/60*3,4))
+ Check 'Engine selection cannot start paid jobs' ($plan.authorization_status -eq 'not authorized' -and -not (Test-Path (Join-Path $newDir 'avatar-queue.json')))
+ $lockedBytes=(Get-FileHash (Join-Path $dir 'project.json')).Hash
+ $locked=Post ("api/engine-settings?id=$id") @{}
+ Check 'Locked original engine settings and project bytes stay unchanged' ($locked.locked -and (Get-FileHash (Join-Path $dir 'project.json')).Hash -eq $lockedBytes)
  Write-Host "Verified live catalog: $(@($catalog.looks).Count) looks; test root: $root"
 }finally{
  # Test server only; no worker is started and no provider POST is issued.
