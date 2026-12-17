@@ -56,6 +56,8 @@ for(const file of ['selections.js','avatars.js','assembly.js'])run(fs.readFileSy
  assert.ok(!calls.some(c=>c.url.includes('avatar-authorize')),'Summary appears before authorization');
  await get('confirm-avatars').onclick();
  assert.equal(calls.filter(c=>c.url.includes('avatar-authorize')).length,1);
+ assert.match(get('selection-cost').textContent,/No new batch/);assert.equal(get('authorization-confirmation').hidden,true);
+ review.authorization_status='consumed';await run('loadSelectionReview()');assert.match(get('selection-cost').textContent,/Existing authorization/);assert.ok(!get('selection-cost').textContent.includes('NEW HeyGen'));assert.equal(get('authorize-preview').disabled,true);assert.ok(get('selection-rows').children.every(row=>row.children[5].textContent.includes('Existing authorization')));
  avatars={...avatars,authorized:2,authorization:'binding',queued:2,jobs:slides.map(s=>({id:String(s.number),slide:s.number,stage:'Queued',row:{narration:{}},history:[]}))};
  // The backend reconciles historical provenance into recorded_engine for display.
  avatars.jobs[0].engine={type:'avatar_iv'};avatars.jobs[1].engine={type:'avatar_iv'};

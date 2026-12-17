@@ -22,7 +22,7 @@ async function loadSelectionReview(restore=false){
 }
 function renderSelectionReview(){
  const d=selectionReview;if(!d||!project||selectionProjectId!==project.id)return;
- const s=d.current.snapshot;
+ const s=d.current.snapshot,already=['authorized','consumed'].includes(d.authorization_status);
  $('selection-summary').hidden=false;
  const selected=s.slides.filter(r=>r.status==='narration selected').length;
  $('avatar-readiness').textContent=selected+' / '+s.slides.length+' required narration takes selected and valid';
@@ -33,21 +33,20 @@ function renderSelectionReview(){
  $('review-production').disabled=selectionBusy;
  $('authorization-status').textContent=d.authorization_status==='authorized'?'Avatar generation authorized — waiting for production worker':d.authorization_status==='stale'?'Avatar authorization stale — review and authorize again':d.authorization_status==='consumed'?'Avatar authorization already consumed — resubmission blocked':s.can_authorize?'NARRATION SELECTED — avatar generation not authorized':'Narration selections incomplete — avatar generation not authorized';
  $('summary-warning').textContent=d.review_stale?'The saved summary is stale. Refresh the plan to review current inputs.':!s.can_authorize?'Resolve every missing, stale, or invalid selection before authorization.':'';
- const focused=typeof document.activeElement!=='undefined'&&$('selection-rows').contains?.(document.activeElement);const rowsKey=JSON.stringify([project.id,s.slides]);
+ const focused=typeof document.activeElement!=='undefined'&&$('selection-rows').contains?.(document.activeElement);const rowsKey=JSON.stringify([project.id,s.slides,already]);
  if(!focused&&$('selection-rows').dataset.renderKey!==rowsKey){$('selection-rows').dataset.renderKey=rowsKey;$('selection-rows').replaceChildren();
  for(const r of s.slides){
   const tr=document.createElement('tr');
-  const cells=[`Slide ${r.number} — ${r.title}`,r.selected_take?`Take ${r.selected_take}`:'Missing',r.narration?`${r.narration.duration_seconds.toFixed(3)} s`:'—',r.preparation?.post_speech_silence_seconds?`${r.preparation.post_speech_silence_seconds.toFixed(3)} s prepared pause`:'None',r.status+' | '+avatarCostLabel(r),r.reusable_avatar?'Reusable approved asset · 0 new jobs':r.narration?'1 new job':'Blocked'];
+  const cells=[`Slide ${r.number} — ${r.title}`,r.selected_take?`Take ${r.selected_take}`:'Missing',r.narration?`${r.narration.duration_seconds.toFixed(3)} s`:'—',r.preparation?.post_speech_silence_seconds?`${r.preparation.post_speech_silence_seconds.toFixed(3)} s prepared pause`:'None',r.status+' | '+(already?avatarEngineLabel(r.engine):avatarCostLabel(r)),already?'Existing authorization · see Production':r.reusable_avatar?'Reusable approved asset · 0 new jobs':r.narration?'1 new job':'Blocked'];
   for(const text of cells){const td=document.createElement('td');td.textContent=text;tr.append(td);}
   const td=document.createElement('td'),change=document.createElement('button');change.className='secondary';change.textContent='Change take';change.setAttribute('aria-label',`Change Slide ${r.number} narration`);change.onclick=()=>action(async()=>{
    await save();await request('/api/selection-change?id='+project.id,{slide:r.number});await loadNarration();reviewNumber=r.number;$('selection-summary').hidden=false;$('review-panel').hidden=false;renderReview();if(typeof studioNavigate==='function')studioNavigate('narration');$('review-panel').scrollIntoView({block:'start'});
   });td.append(change);tr.append(td);$('selection-rows').append(tr);
  }}
- $('selection-cost').textContent=`${s.slides.length} enabled slides · ${s.expected_new_provider_jobs} NEW HeyGen jobs expected · ${s.reusable_avatars} reusable approved avatars`;
+ $('selection-cost').textContent=already?`${s.slides.length} enabled slides · Existing authorization · No new batch can be submitted from this plan. View Production for actual job status.`:`${s.slides.length} enabled slides · ${s.expected_new_provider_jobs} NEW HeyGen jobs expected · ${s.reusable_avatars} reusable approved avatars`;
  $('selection-excluded').textContent='Excluded slides: '+(s.excluded_slides.join(', ')||'none');
- const already=d.authorization_status==='authorized'||d.authorization_status==='consumed';
  $('authorize-preview').disabled=offlineQA||selectionBusy||!s.can_authorize||d.review_stale||already;
- $('authorization-confirmation').hidden=d.saved?.phase!=='confirmation';
+ $('authorization-confirmation').hidden=already||d.saved?.phase!=='confirmation';
  const reviewed=d.review?.snapshot;
  if(reviewed){
   $('confirmation-cost').textContent=`${reviewed.slides.length} slides · ${reviewed.expected_new_provider_jobs} NEW HeyGen jobs · ${reviewed.reusable_avatars} reusable approved avatars`;

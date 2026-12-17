@@ -365,7 +365,7 @@ function studioCostText(snapshot){
  return 'Estimated total: USD $'+min.toFixed(2)+(max!==min?' – $'+max.toFixed(2):'')+' · estimate only; billing category unverified.';
 }
 function studioAvatarPresentation(d){
- studioText('avatar-estimated-total',studioCostText(d.current?.snapshot));studioText('confirmation-estimated-total',studioCostText(d.review?.snapshot));
+ const already=['authorized','consumed'].includes(d.authorization_status);studioText('avatar-estimated-total',already?'Existing authorization: review historical job estimates in Production.':studioCostText(d.current?.snapshot));studioText('confirmation-estimated-total',already?'':studioCostText(d.review?.snapshot));
  const s=project?.engine_selection,engine=engineProject===project?.id?engineSettings?.settings:null;
  studioText('engine-summary',(s||engine)?'Intro: '+avatarEngineLabel({type:(s||engine).intro})+' · Body: '+avatarEngineLabel({type:(s||engine).body}):'Review engine choices in Advanced settings when needed.');
 }
