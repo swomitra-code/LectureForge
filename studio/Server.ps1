@@ -221,6 +221,13 @@ try{
    }elseif($method -eq 'POST' -and $path -eq '/api/avatar-choice'){
     $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
     Reply $stream 200 (Set-LFProjectAvatar $root $query['id'] $data.version $data.look_id)
+   }elseif($method -eq 'POST' -and $path -eq '/api/avatar-version'){
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    if($data.confirm -ne $true){throw 'Confirm creation of a separate avatar version.'}
+    $versionProject=New-LFAvatarVersion $root $query['id'] $data.version $data.look_id
+    # Library organization must not affect the newly published production version.
+    try{$library=Get-LFLibrary $root;$folder=$library.assignments|Where-Object project_id -eq $query['id']|Select-Object -First 1;if($folder){$null=Update-LFLibrary $root ([pscustomobject]@{version=$library.version;operation='move';project_ids=@($versionProject.id);folder_id=$folder.folder_id})}}catch{$versionProject|Add-Member NoteProperty avatar_version_folder_warning 'New version is unfiled; you can move it from the lecture library.' -Force}
+    Reply $stream 200 $versionProject
    }elseif($method -eq 'POST' -and $path -eq '/api/engine-settings'){
     Reply $stream 200 (Get-LFEngineSettings $root $query['id'])
    }elseif($method -eq 'POST' -and $path -eq '/api/engine-choice'){

@@ -239,7 +239,7 @@ function studioRefresh(){
  $('saved').dataset.dirty=String(dirty);
  const a=typeof avatarViewProject!=='undefined'&&avatarViewProject===project.id?avatarState:null;
  const reviewed=typeof selectionProjectId!=='undefined'&&selectionProjectId===project.id?selectionReview:null;
- const jobs=reviewed?.current?.snapshot;studioText('studio-avatar-name',jobs?.avatar_preset?.avatar?'Selected avatar: '+jobs.avatar_preset.avatar.name:'Avatar not yet loaded');
+ const jobs=reviewed?.current?.snapshot;studioText('studio-avatar-name',jobs?.avatar_preset?.avatar?'Selected avatar: '+(typeof avatarDisplayName==='function'?avatarDisplayName(jobs.avatar_preset.avatar):jobs.avatar_preset.avatar.name):'Avatar not yet loaded');
 
 
  $('studio-production-empty').hidden=!!a?.authorized;

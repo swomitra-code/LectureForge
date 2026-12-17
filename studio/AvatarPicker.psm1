@@ -16,13 +16,28 @@ function Get-LFPrivateAvatarLooks($Root){
    if([uri]::TryCreate([string]$look.preview_image_url,[UriKind]::Absolute,[ref]$u) -and $u.Scheme -eq 'https' -and $u.Host -in @('resource2.heygen.ai','files2.heygen.ai') -and $u.IsDefaultPort -and -not $u.UserInfo){$preview=$u.AbsoluteUri}
    $name=[string]$look.name
    if([string]::IsNullOrWhiteSpace($name)){$name=[string]$look.id}
-   $items+=@{id=[string]$look.id;name=$name;type=[string]$look.avatar_type;status=[string]$look.status;orientation=[string]$look.preferred_orientation;preview=$preview;selectable=($look.status -eq 'completed' -and $look.preferred_orientation -eq 'landscape' -and 'avatar_iv' -in $look.supported_api_engines -and 'avatar_iii' -in $look.supported_api_engines)}
+   $items+=@{id=[string]$look.id;name=$name;group_id=[string]$look.group_id;type=[string]$look.avatar_type;status=[string]$look.status;orientation=[string]$look.preferred_orientation;preview=$preview;selectable=($look.status -eq 'completed' -and $look.preferred_orientation -eq 'landscape' -and 'avatar_iv' -in $look.supported_api_engines -and 'avatar_iii' -in $look.supported_api_engines)}
   }
   if(-not $r.has_more){return @($items)}
   if(-not $r.next_token -or $r.next_token -eq $cursor){throw 'HeyGen avatar pagination returned an invalid cursor.'}
   $cursor=[string]$r.next_token
  }
  throw 'HeyGen avatar list exceeded the safe pagination limit.'
+}
+# HeyGen's renamed identity/group can differ from its historical look name.
+# Keep these presentation-only labels out of immutable authorization bindings.
+function Get-LFPrivateAvatarGroupNames(){
+ $names=@{};$cursor=$null
+ for($page=0;$page -lt 20;$page++){
+  $uri='https://api.heygen.com/v3/avatars?ownership=private&limit=50'
+  if($cursor){$uri+='&token='+[uri]::EscapeDataString($cursor)}
+  $r=Invoke-RestMethod -Method Get -Uri $uri -Headers @{'x-api-key'=$env:HEYGEN_API_KEY} -UseBasicParsing -TimeoutSec 20
+  foreach($group in @($r.data)){if($group.id -and $group.name){$names[[string]$group.id]=[string]$group.name}}
+  if(-not $r.has_more){return $names}
+  if(-not $r.next_token -or $r.next_token -eq $cursor){throw 'Invalid avatar group pagination.'}
+  $cursor=[string]$r.next_token
+ }
+ throw 'Avatar group list exceeded the safe pagination limit.'
 }
 function Test-LFAvatarChoiceLocked($Dir){
  # Once paid authorization exists, retain the original look for that lecture.
@@ -35,33 +50,114 @@ function Test-LFAvatarChoiceLocked($Dir){
 }
 function Get-LFAvatarPicker($Root,$Id){
  $looks=@(Get-LFPrivateAvatarLooks $Root)
+ $groupNamesSynced=$true
+ try{$groups=Get-LFPrivateAvatarGroupNames;foreach($look in $looks){$look.group_name=$groups[[string]$look.group_id]}}catch{$groupNamesSynced=$false}
  Invoke-LFProjectLock $Root $Id {param($dir)
   $p=Read-LFProject $Root $Id
-  @{looks=$looks;selected_id=$p.preset.avatar.id;selected_name=$p.preset.avatar.name;locked=(Test-LFAvatarChoiceLocked $dir);version=$p.version}
+  @{looks=$looks;group_names_synced=$groupNamesSynced;selected_id=$p.preset.avatar.id;selected_name=$p.preset.avatar.name;locked=(Test-LFAvatarChoiceLocked $dir);version=$p.version}
  }
 }
-function Set-LFProjectAvatar($Root,$Id,[int]$Version,[string]$LookId){
+function Set-LFVerifiedAvatarOnProject($Project,$Look){
+ if(-not $Look -or -not $Look.selectable -or [string]$Look.id -notmatch '^[a-fA-F0-9]{32}$'){throw 'Choose a completed landscape avatar supporting Avatar III and IV from your account.'}
+ $base=Get-LFPreset
+ $Project.preset.avatar.id=$Look.id
+ $Project.preset.avatar.crop=$base.avatar.crop
+ if($Look.id -eq '3425dc336b42484f86f2cd3ff404a14c'){$Project.preset.avatar.crop.x=640;$Project.preset.avatar.crop.y=150}
+ if($Project.engine_selection){$Project.PSObject.Properties.Remove('engine_selection')}
+ $Project.preset.avatar.name=if($Look.id -eq $base.avatar.id){$base.avatar.name}else{$Look.name}
+ $choice=[pscustomobject]@{id=$Look.id;name=$Project.preset.avatar.name;status='completed';orientation='landscape';engines=@('avatar_iii','avatar_iv')}
+ $Project|Add-Member NoteProperty avatar_choice $choice -Force
+ Assert-LFSupportedAvatarPreset (Get-LFAvatarPreset $Project) $Project
+}
+function Resolve-LFPrivateAvatarLook($Root,[string]$LookId){
  if($LookId -notmatch '^[a-fA-F0-9]{32}$'){throw 'Invalid HeyGen look ID.'}
- $looks=@(Get-LFPrivateAvatarLooks $Root)
- $look=@($looks|Where-Object id -eq $LookId)|Select-Object -First 1
+ $look=@(Get-LFPrivateAvatarLooks $Root|Where-Object id -eq $LookId)|Select-Object -First 1
  if(-not $look -or -not $look.selectable){throw 'Choose a completed landscape avatar supporting Avatar III and IV from your account.'}
+ $look
+}
+function Set-LFProjectAvatar($Root,$Id,[int]$Version,[string]$LookId){
+ $look=Resolve-LFPrivateAvatarLook $Root $LookId
  Invoke-LFProjectLock $Root $Id {param($dir)
   $p=Read-LFProject $Root $Id
   if($p.version -ne $Version){throw 'Project changed in another window. Refresh before choosing an avatar.'}
   if($p.preset.avatar.id -eq $LookId -and ($LookId -ne '3425dc336b42484f86f2cd3ff404a14c' -or $p.preset.avatar.crop.x -eq 640 -or (Test-LFAvatarChoiceLocked $dir))){return $p}
-  if(Test-LFAvatarChoiceLocked $dir){throw 'Avatar is locked because production has been authorized or media already exists. Choose a new lecture for a different avatar.'}
-  $base=Get-LFPreset
-  $p.preset.avatar.id=$look.id
-  $p.preset.avatar.crop=$base.avatar.crop
-  if($look.id -eq '3425dc336b42484f86f2cd3ff404a14c'){$p.preset.avatar.crop.x=640;$p.preset.avatar.crop.y=150}
-  if($p.engine_selection){$p.PSObject.Properties.Remove('engine_selection')}
-  $p.preset.avatar.name=if($look.id -eq $base.avatar.id){$base.avatar.name}else{$look.name}
-  $choice=[pscustomobject]@{id=$look.id;name=$p.preset.avatar.name;status='completed';orientation='landscape';engines=@('avatar_iii','avatar_iv')}
-  $p|Add-Member NoteProperty avatar_choice $choice -Force
-  Assert-LFSupportedAvatarPreset (Get-LFAvatarPreset $p) $p
+  if(Test-LFAvatarChoiceLocked $dir){throw 'Existing production is protected. Create a new avatar version instead.'}
+  Set-LFVerifiedAvatarOnProject $p $look
   $p.version++;Write-LFJson (Join-Path $dir 'project.json') $p
   $p
  }
+}
+# New immutable production identity: preserve verified local narration, never copy
+# authorization, avatar jobs, receipts, or assembly state. Publish only after all
+# files are verified so the worker cannot see a partially constructed project.
+function New-LFAvatarVersionFromLook($Root,$Id,[int]$Version,$Look){
+ Invoke-LFProjectLock $Root $Id {param($dir)
+  $p=Read-LFProject $Root $Id
+  if($p.version -ne $Version){throw 'Project changed in another window. Refresh before creating an avatar version.'}
+  if(-not (Test-LFAvatarChoiceLocked $dir)){throw 'This lecture has no prior production. Choose the avatar directly instead.'}
+  if($p.preset.avatar.id -eq $Look.id){throw 'Choose a different avatar for the new version.'}
+  $originalName=$p.name
+  $sourceState=Read-LFNarrationFile $dir
+  $newId=[guid]::NewGuid().ToString('N').Substring(0,12)
+  $destination=Get-LFProjectPath $Root $newId
+  $stage=$destination+'.staging'
+  if((Test-Path -LiteralPath $destination) -or (Test-Path -LiteralPath $stage)){throw 'Avatar version destination already exists.'}
+  [void][IO.Directory]::CreateDirectory($stage)
+  try{
+   $source=Join-Path $stage 'source.pptx'
+   [IO.File]::Copy((Join-Path $dir 'source.pptx'),$source,$false)
+   if((Get-FileHash -LiteralPath $source).Hash -ne $p.source.sha256){throw 'Copied PowerPoint hash mismatch.'}
+   $revisions=@()
+   foreach($s in $p.slides){
+    $r=Get-LFCurrentRevision $sourceState $p $s
+    if(-not $r){continue}
+    $takes=@()
+    foreach($t in @($r.takes)){
+     if($t.state -ne 'ready'){continue}
+     if(-not (Test-LFTake $dir $t)){if($r.selected_take -eq $t.number){throw "Slide $($s.number) selected narration is missing or changed."};continue}
+     $src=Resolve-LFNarrationAsset $dir $t.asset.path
+     $dst=Resolve-LFNarrationAsset $stage $t.asset.path
+     [void][IO.Directory]::CreateDirectory((Split-Path $dst))
+     [IO.File]::Copy($src,$dst,$false)
+     if((Get-FileHash -LiteralPath $dst).Hash -ne $t.asset.sha256){throw "Slide $($s.number) narration copy hash mismatch."}
+     $aid=($t.asset.path -split '/')[2]
+     $rawPath="n/$($r.id)/$aid/raw.mp3"
+     $raw=Resolve-LFNarrationAsset $dir $rawPath
+     if(Test-Path -LiteralPath $raw){[IO.File]::Copy($raw,(Resolve-LFNarrationAsset $stage $rawPath),$false)}
+     # A new version imports audio, not billable request history or queued attempts.
+     $attempt=[pscustomobject]@{id=$aid;state='ready';queued_utc=$null;submitted_utc=$null;finished_utc=[DateTime]::UtcNow.ToString('o');owner_pid=0;owner_start=$null;error=$null;raw_path=$rawPath;provider='ElevenLabs';imported_from_project=$Id}
+     $takes+= [pscustomobject]@{number=$t.number;state='ready';asset=$t.asset;attempts=@($attempt)}
+    }
+    if($r.selected_take -and $r.selected_take -notin @($takes.number)){throw "Slide $($s.number) selected narration is not verified and ready."}
+    if(-not $takes.Count){continue}
+    $r.slide_id="$newId/$($s.number)"
+    $r.script_revision=1
+    $r.takes=$takes
+    if($r.PSObject.Properties.Name -contains 'takes_legacy'){$r.PSObject.Properties.Remove('takes_legacy')}
+    $revisions+=$r
+   }
+   Set-LFVerifiedAvatarOnProject $p $Look
+   $label=if($Look.display_name){[string]$Look.display_name}else{[string]$Look.name}
+   $suffix=' - Avatar '+$label
+   if($suffix.Length -gt 75){$suffix=$suffix.Substring(0,75)}
+   if($originalName.Length+$suffix.Length -gt 120){$originalName=$originalName.Substring(0,120-$suffix.Length)}
+   $p.id=$newId;$p.name=$originalName+$suffix;$p.version=1;$p.created_utc=[DateTime]::UtcNow.ToString('o')
+   $p.recording=$null;$p.provider_calls=0;$p.stage='project setup'
+   $p|Add-Member NoteProperty output_mode 'avatar' -Force
+   $p|Add-Member NoteProperty avatar_version_of $Id -Force
+   Write-LFJson (Join-Path $stage 'narration.json') @{schema='lectureforge-narration-1';revisions=@($revisions);intent_revision=0}
+   Write-LFJson (Join-Path $stage 'project.json') $p
+   [IO.Directory]::Move($stage,$destination)
+   $p
+  }finally{
+   if(Test-Path -LiteralPath $stage){Remove-Item -LiteralPath $stage -Recurse -Force}
+  }
+ }
+}
+function New-LFAvatarVersion($Root,$Id,[int]$Version,[string]$LookId){
+ $look=Resolve-LFPrivateAvatarLook $Root $LookId
+ try{$groups=Get-LFPrivateAvatarGroupNames;$group=$groups[[string]$look.group_id];if($group -and $group -ne $look.name){$look.display_name=$group+' - '+$look.name}}catch{} # display metadata only
+ New-LFAvatarVersionFromLook $Root $Id $Version $look
 }
 function Get-LFEngineSettings($Root,$Id){
  Invoke-LFProjectLock $Root $Id {param($dir)
@@ -83,4 +179,4 @@ function Set-LFEngineSettings($Root,$Id,[int]$Version,$Settings){
   $p
  }
 }
-Export-ModuleMember -Function Get-LFPrivateAvatarLooks,Get-LFAvatarPicker,Set-LFProjectAvatar,Test-LFAvatarChoiceLocked,Get-LFEngineSettings,Set-LFEngineSettings
+Export-ModuleMember -Function Get-LFPrivateAvatarLooks,Get-LFAvatarPicker,Set-LFProjectAvatar,New-LFAvatarVersion,Test-LFAvatarChoiceLocked,Get-LFEngineSettings,Set-LFEngineSettings

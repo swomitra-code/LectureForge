@@ -77,21 +77,27 @@ setInterval(async()=>{
 },5000);
 
 let avatarPickerProject=null,avatarPickerBusy=false;
+const avatarLiveNames=new Map();
+function avatarDisplayName(avatar){return avatarLiveNames.get(avatar?.id)||avatar?.name||'Unknown avatar';}
+function avatarCatalogLabel(look){return look.group_name&&look.group_name.toLowerCase()!==look.name.toLowerCase()?`${look.group_name} · ${look.name}`:look.name;}
 function renderAvatarPicker(data){
  const box=$('avatar-look-list');box.replaceChildren();
- $('avatar-look-status').textContent=data.locked?'Avatar locked for this lecture because avatar production has been authorized.':'Choose one look for all slides in this lecture. No credits are used by choosing.';
+ avatarLiveNames.clear();for(const look of data.looks)avatarLiveNames.set(look.id,avatarCatalogLabel(look));
+ const current=data.looks.find(look=>look.id===data.selected_id);
+ $('avatar-look-status').textContent=(data.locked?'This recording is protected. Choose another avatar to create a new version with the same slides and verified narration. No generation is started.':'Choose one look for all slides in this lecture. No credits are used by choosing.')+(current&&avatarCatalogLabel(current)!==data.selected_name?' Current HeyGen label: '+avatarCatalogLabel(current)+' (saved production label: '+data.selected_name+').':'')+(data.group_names_synced===false?' Avatar group names could not be refreshed; showing look names.':'');
+ if(typeof studioText==='function'&&current)studioText('studio-avatar-name','Selected avatar: '+avatarCatalogLabel(current));
  for(const look of data.looks){
   const b=document.createElement('button');b.type='button';b.className='secondary avatar-look-card';b.setAttribute('aria-pressed',String(look.id===data.selected_id));
-  b.disabled=data.locked||!look.selectable||look.id===data.selected_id;
+  b.disabled=!look.selectable||look.id===data.selected_id;
   if(look.preview){const image=document.createElement('img');image.src=look.preview;image.alt='';image.referrerPolicy='no-referrer';image.loading='lazy';image.onerror=()=>image.remove();b.append(image);}
-  const name=document.createElement('strong');name.textContent=look.name;b.append(name);
-  const desc=document.createElement('span');desc.textContent=look.id===data.selected_id?'Selected':!look.selectable?'Not compatible with current engine policy':look.type==='digital_twin'?'Digital twin':look.type==='photo_avatar'?'Photo avatar':look.type;b.append(desc);
+  const name=document.createElement('strong');name.textContent=avatarCatalogLabel(look);b.append(name);
+  const desc=document.createElement('span');desc.textContent=look.id===data.selected_id?'Selected':!look.selectable?'Not compatible with current engine policy':(data.locked?'Create new version · ':'')+(look.type==='digital_twin'?'Digital twin':look.type==='photo_avatar'?'Photo avatar':look.type);b.append(desc);
   b.onclick=()=>action(async()=>{
    if(avatarPickerBusy||project?.id!==avatarPickerProject)return;
-   const cropNote=look.id==='3425dc336b42484f86f2cd3ff404a14c'?'The crop is calibrated for this digital twin. All five engines passed technical tests.':look.id==='f04bc24f9fd7480885c266c4f1d71f98'?'The original SKM-BLUE-7 crop is calibrated.':'This look uses the original crop; check a first-slide render before batching.'; if(!confirm('Use '+look.name+' for this lecture? Existing narration is preserved. '+cropNote))return;
+   const cropNote=look.id==='3425dc336b42484f86f2cd3ff404a14c'?'The crop is calibrated for this digital twin. All five engines passed technical tests.':look.id==='f04bc24f9fd7480885c266c4f1d71f98'?'The original SKM-BLUE-7 crop is calibrated.':'This look uses the original crop; check a first-slide render before batching.'; if(!confirm(data.locked?'Create a separate avatar version using '+avatarCatalogLabel(look)+'? Your existing lecture, paid videos, and approved narration will be preserved. The new version will contain verified narration and require a new cost review before generation. '+cropNote:'Use '+avatarCatalogLabel(look)+' for this lecture? Existing narration is preserved. '+cropNote))return;
    avatarPickerBusy=true;
-   try{await save();const id=project.id,p=await request('/api/avatar-choice?id='+id,{version:project.version,look_id:look.id});if(project?.id!==id)return;renderProject(p);await loadAvatarPicker();if($('engine-picker').open)await loadEngineSettings();message('Avatar selected. Review the production summary before authorizing generation.');}
-   finally{avatarPickerBusy=false;}
+   try{const id=project.id;await save();if(project?.id!==id)return;b.disabled=true;const p=await request((data.locked?'/api/avatar-version':'/api/avatar-choice')+'?id='+id,{version:project.version,look_id:look.id,confirm:true});if(project?.id!==id)return;if(data.locked){await refresh();await openProject(p.id);if(typeof studioNavigate==='function')studioNavigate('avatars');message('New avatar version created. Original lecture preserved; review included slides and paid generation plan before authorizing.'+(p.avatar_version_folder_warning?' '+p.avatar_version_folder_warning:''));}else{renderProject(p);message('Avatar selected. Review the production summary before authorizing generation.');}await loadAvatarPicker();if($('engine-picker').open)await loadEngineSettings();}
+   finally{avatarPickerBusy=false;if(b.isConnected)b.disabled=!look.selectable||look.id===data.selected_id;}
   });box.append(b);
  }
  if(!data.looks.length)box.textContent='No private avatar looks were returned by HeyGen.';
