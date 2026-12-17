@@ -8,6 +8,9 @@ if($isTest -and !$NoShortcut){throw 'Test installation requires -NoShortcut.'}
 $manifest=Get-Content (Join-Path $PSScriptRoot 'release.json') -Raw|ConvertFrom-Json
 if($manifest.schema -ne 'lectureforge-faculty-release-1' -or $manifest.version -notmatch '^\d+\.\d+\.\d+(?:-[a-z0-9-]+)?$'){throw 'Invalid release manifest.'}
 $payload=Join-Path $PSScriptRoot 'payload'
+$required=@('Start-Faculty.ps1','Start-LectureForge.ps1','faculty\Profiles.psm1','studio\Server.ps1','studio\Worker.ps1','studio\Production.psm1','studio\Narration.psm1','studio\Assembly.psm1','studio\AvatarProduction.psm1','studio\web\index.html','studio\web\studio.js','studio\web\faculty.js','studio\web\studio.css','studio\presets\renewable-energy.json','release-version.json')
+$entries=@($manifest.files|ForEach-Object path)
+foreach($needed in $required){if($needed -notin $entries){throw ('Incomplete release manifest; required file missing: '+$needed)}}
 function Verify-Payload([string]$root){
  $expected=@{};foreach($f in $manifest.files){
   if($f.path -notmatch '^(?:[a-zA-Z0-9_-]+\\)*[a-zA-Z0-9_.-]+\.[a-zA-Z0-9]+$' -or $expected.ContainsKey($f.path) -or $f.sha256 -notmatch '^[A-Fa-f0-9]{64}$'){throw 'Malformed release entry.'}
@@ -17,6 +20,8 @@ function Verify-Payload([string]$root){
  foreach($f in Get-ChildItem -LiteralPath $root -Recurse -File){if(!$expected.ContainsKey($f.FullName.Substring($root.Length+1))){throw 'Unlisted file found in payload.'}}
 }
 Verify-Payload $payload
+$versionInfo=Get-Content (Join-Path $payload 'release-version.json') -Raw|ConvertFrom-Json
+if($versionInfo.version -ne $manifest.version){throw 'Package release version mismatch.'}
 $destination=Join-Path (Join-Path $InstallRoot 'versions') $manifest.version
 if(Test-Path $destination){Verify-Payload $destination}else{
  $parent=Split-Path $destination;[void][IO.Directory]::CreateDirectory($parent)

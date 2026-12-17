@@ -13,6 +13,7 @@ Import-Module (Join-Path $PSScriptRoot 'LibraryFolders.psm1') -Force
 Add-Type -AssemblyName System.Web
 $root=Get-LFRoot $RuntimeRoot;$offlineQA=Test-Path (Join-Path $root 'offline-qa.json');if($offlineQA){Remove-Item Env:ELEVENLABS_API_KEY,Env:HEYGEN_API_KEY -ErrorAction SilentlyContinue};$token=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
 $faculty=if(Test-Path (Join-Path $root 'faculty-profile.json')){Read-LFSharedJson (Join-Path $root 'faculty-profile.json')}else{$null}
+$releaseVersion='development';$versionFile=Join-Path (Split-Path $PSScriptRoot) 'release-version.json';if(Test-Path $versionFile){$releaseVersion=(Get-Content $versionFile -Raw|ConvertFrom-Json).version}
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$Port)
 $stopping=$false
 function Read-WorkerHeartbeat([string]$Path){
@@ -93,7 +94,7 @@ try{
     $beat=if(Test-Path $beatFile){Read-WorkerHeartbeat $beatFile}else{[pscustomobject]@{stage='starting';utc=[DateTime]::UtcNow.ToString('o')}}
     Reply $stream 200 @{instance=$Instance;ready=($beat.stage -in @('idle','working') -and ([DateTime]::UtcNow-[DateTimeOffset]::Parse($beat.utc).UtcDateTime).TotalSeconds -lt 5);worker=$beat.stage;milestone='E';api_version=2;backend_revision=$backendRevision}
    }elseif($method -eq 'GET' -and $path -eq '/api/bootstrap'){
-    Reply $stream 200 @{token=$token;root=(Join-Path $root 'Projects');presets=@(Get-LFPreset);projects=@(Get-LFProjects $root);library=(Get-LFLibrary $root);profile=if($faculty){@{name=$faculty.name;mode=$faculty.mode;has_eleven=[bool]$faculty.has_eleven;has_heygen=[bool]$faculty.has_heygen;practice=[bool]$faculty.practice}}else{$null};offline_qa=$offlineQA;milestone='E';api_version=2}
+    Reply $stream 200 @{token=$token;root=(Join-Path $root 'Projects');presets=@(Get-LFPreset);projects=@(Get-LFProjects $root);library=(Get-LFLibrary $root);profile=if($faculty){@{release_version=$releaseVersion;name=$faculty.name;mode=$faculty.mode;has_eleven=[bool]$faculty.has_eleven;has_heygen=[bool]$faculty.has_heygen;practice=[bool]$faculty.practice}}else{$null};offline_qa=$offlineQA;milestone='E';api_version=2}
    }elseif($method -eq 'POST' -and $path -eq '/api/library-folders'){
     $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
     Reply $stream 200 (Update-LFLibrary $root $data)

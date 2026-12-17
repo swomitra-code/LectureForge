@@ -36,7 +36,7 @@ class Element {
   assert.equal(created.status,200); const project=await created.json();assert.equal(project.output_mode,'voice');
   const switched=await transport('/api/workflow-mode?id='+project.id,{method:'POST',headers:{'X-LF-Token':boot.token,'Content-Type':'application/json'},body:JSON.stringify({mode:'avatar'})});assert.equal(switched.status,200);const reopened=await (await transport('/api/project?id='+project.id)).json();assert.equal(reopened.output_mode,'avatar');assert.equal(reopened.version,project.version);project.output_mode=reopened.output_mode;console.log('PASS: format saved on creation and switched without changing project revision');
   const elements=new Map(); const get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
-  const context=vm.createContext({document:{getElementById:get,createElement:()=>new Element(),createTextNode:text=>({textContent:text}),querySelectorAll:()=>[]},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},fetch:transport,setInterval(){},URLSearchParams,confirm(text){assert.match(text,/replace existing text/);return confirmOverwrite;}});
+  const context=vm.createContext({document:{addEventListener(){},getElementById:get,createElement:()=>new Element(),createTextNode:text=>({textContent:text}),querySelectorAll:()=>[]},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},fetch:transport,setInterval(){},URLSearchParams,confirm(text){assert.match(text,/replace existing text/);return confirmOverwrite;}});
   vm.runInContext(fs.readFileSync(path.join(repo,'studio/web/studio.js'),'utf8'),context);
   const run=code=>vm.runInContext(code,context);
   context.inputProject=project;

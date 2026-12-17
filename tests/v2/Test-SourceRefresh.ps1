@@ -42,13 +42,13 @@ $revisions=@();foreach($n in 1,2){
 Write-LFJson "$dir/project.json" $p;Write-LFJson "$dir/narration.json" @{schema='lectureforge-narration-1';revisions=$revisions;intent_revision=2}
 [void][IO.Directory]::CreateDirectory("$dir/approvals")
 $selection=Get-LFSelectionInputs $root $id $dir;$auth=$selection.binding_sha256
-Write-LFImmutableJson (Get-LFApprovalPath $dir $auth authorization) @{id=$auth;binding_sha256=$auth;snapshot=$selection.snapshot}
+Write-LFImmutableJson (Get-LFApprovalPath $dir $auth authorization) @{id=$auth;project_id=$id;binding_sha256=$auth;snapshot=$selection.snapshot}
 Write-LFImmutableJson (Get-LFApprovalPath $dir $auth consumed) @{consumer='lectureforge-avatar-worker-1';authorization=$auth;authorization_sha256=(Get-FileHash (Get-LFApprovalPath $dir $auth authorization)).Hash}
 $jobs=@();foreach($row in $selection.snapshot.slides){
  $jid=('b'*15)+$row.number;$jobs+=$jid;[void][IO.Directory]::CreateDirectory("$dir/a/$jid")
  $relative="a/$jid/w-12345678.mp4";[IO.File]::WriteAllText((Join-Path $dir $relative),"Synthetic existing avatar $($row.number)")
  $hash=(Get-FileHash (Join-Path $dir $relative)).Hash
- Write-LFJson "$dir/a/$jid/job.json" @{id=$jid;slide=$row.number;take=2;stage='Avatar Ready';error=$null;lease=$null;authorization=$auth;row=$row;preset=$selection.snapshot.avatar_preset;output_path=$relative;output_sha256=$hash;video_id="existing-heygen-$($row.number)";provider_terminal=$true;submission_intent=$true;provider_calls=1;recovery=@{preserved='existing history'};validation=@{passed=$true;output_sha256=$hash;narration_sha256=$row.narration.sha256;authoritative_audio_verified=$true;pause_verified=$true;prepared_pause_seconds=0}}
+ Write-LFJson "$dir/a/$jid/job.json" @{id=$jid;slide=$row.number;engine=$row.engine;cost_estimate=$row.cost_estimate;take=2;stage='Avatar Ready';error=$null;lease=$null;authorization=$auth;row=$row;preset=$selection.snapshot.avatar_preset;output_path=$relative;output_sha256=$hash;video_id="existing-heygen-$($row.number)";provider_terminal=$true;submission_intent=$true;provider_calls=1;recovery=@{preserved='existing history'};validation=@{passed=$true;output_sha256=$hash;narration_sha256=$row.narration.sha256;authoritative_audio_verified=$true;pause_verified=$true;prepared_pause_seconds=0}}
 }
 Write-LFJson "$dir/avatar-queue.json" @{schema='lectureforge-avatar-queue-1';paused=$false;jobs=$jobs;batches=@(@{authorization=$auth;jobs=$jobs})}
 Write-LFJson "$dir/placement.json" @{version=3;overrides=@()}

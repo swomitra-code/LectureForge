@@ -7,7 +7,8 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $color=[Drawing.Color]::FromArgb(243,246,247);$ink=[Drawing.Color]::FromArgb(37,55,70);$teal=[Drawing.Color]::FromArgb(40,109,120)
 $form=New-Object Windows.Forms.Form
-$form.Text='LectureForge Faculty - Instructor profiles';$form.StartPosition='CenterScreen';$form.ClientSize=[Drawing.Size]::new(770,720);$form.MinimumSize=[Drawing.Size]::new(786,760);$form.BackColor=$color;$form.ForeColor=$ink;$form.Font=[Drawing.Font]::new('Segoe UI',10);$form.AutoScaleMode='Dpi';$form.FormBorderStyle='FixedDialog';$form.MaximizeBox=$false
+$releaseVersion='development';$versionFile=Join-Path $PSScriptRoot 'release-version.json';if(Test-Path $versionFile){$releaseVersion=(Get-Content $versionFile -Raw|ConvertFrom-Json).version}
+$form.Text=('LectureForge '+$releaseVersion+' - Instructor profiles');$form.StartPosition='CenterScreen';$form.ClientSize=[Drawing.Size]::new(770,720);$form.MinimumSize=[Drawing.Size]::new(786,760);$form.BackColor=$color;$form.ForeColor=$ink;$form.Font=[Drawing.Font]::new('Segoe UI',10);$form.AutoScaleMode='Dpi';$form.FormBorderStyle='FixedDialog';$form.MaximizeBox=$false
 try{$form.Icon=[Drawing.Icon]::new((Join-Path $PSScriptRoot 'studio/web/favicon.ico'))}catch{}
 function Make-Label($text,$x,$y,$w,$h){$l=New-Object Windows.Forms.Label;$l.Text=$text;$l.Location=[Drawing.Point]::new($x,$y);$l.Size=[Drawing.Size]::new($w,$h);$form.Controls.Add($l);$l}
 function Make-Text($x,$y,$w,[bool]$secret=$false){$t=New-Object Windows.Forms.TextBox;$t.Location=[Drawing.Point]::new($x,$y);$t.Size=[Drawing.Size]::new($w,29);$t.MaxLength=512;$t.UseSystemPasswordChar=$secret;$form.Controls.Add($t);$t}

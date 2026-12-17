@@ -21,7 +21,7 @@ class Element {
 
   const posts=[];
   async function transport(url,options){if(options?.method==='POST')posts.push({url,body:JSON.parse(options.body)});return fetch(new URL(url,base),options);}
-  const context=vm.createContext({document:{getElementById:get,createElement:()=>new Element(),createTextNode:text=>({textContent:text}),querySelectorAll:()=>[]},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},fetch:transport,setInterval(){},URLSearchParams,confirm:()=>true});
+  const context=vm.createContext({document:{addEventListener(){},getElementById:get,createElement:()=>new Element(),createTextNode:text=>({textContent:text}),querySelectorAll:()=>[]},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},fetch:transport,setInterval(){},URLSearchParams,confirm:()=>true});
   const run=code=>vm.runInContext(code,context);
   vm.runInContext(fs.readFileSync(path.join(repo,'studio/web/studio.js'),'utf8'),context);
   await run('refresh()');context.fixtureProject=await(await fetch(base+'/api/project?id='+fixture.id)).json();

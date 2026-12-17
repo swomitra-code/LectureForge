@@ -20,7 +20,7 @@ function studioSetProfile(data){
  $('faculty-bar').hidden=!facultyProfile;
  if(!data)return; if(data.practice) $('studio-mode-banner').textContent='FACULTY PRACTICE: no paid generation or final assembly.';
  $('faculty-active').textContent=data.name+' · '+(data.practice?'Practice (no paid generation)':data.has_heygen?'ElevenLabs + HeyGen':'Voice-only connection');
- $('faculty-switch-note').textContent='To switch instructors, save and Stop Studio, then open LectureForge Faculty.';
+ $('faculty-switch-note').textContent=(data.release_version?'Version '+data.release_version+' | ':'')+'To switch instructors, save and Stop Studio, then open LectureForge Faculty.';
  const opt=$('new-output-mode').querySelector('option[value="avatar"]');opt.disabled=!data.practice&&!data.has_heygen;
  if($('new-form').hidden)$('new-output-mode').value=opt.disabled?'voice':data.mode;
 }
@@ -41,7 +41,7 @@ async function facultySupportReport(){
  let health={};try{health=await request('/api/health');}catch{}
  const issue=facultySupportIssue();
  const counts={slides:project?.slides?.length||0,included:project?.slides?.filter(s=>s.enabled).length||0,selected:typeof narration!=='undefined'?(narration?.slides||[]).filter(s=>s.enabled&&s.selected_take).length:0,avatar_ready:typeof avatarState!=='undefined'?Number(avatarState?.ready)||0:0,avatar_exceptions:typeof avatarState!=='undefined'?Number(avatarState?.exceptions)||0:0};
- return {format:'lectureforge-support-1',created_utc:new Date().toISOString(),backend_revision:typeof health.backend_revision==='string'?health.backend_revision:'unavailable',worker:health.worker==='working'?'working':health.worker==='idle'?'idle':'unavailable',practice:!!facultyProfile?.practice,eleven_configured:!!facultyProfile?.has_eleven,heygen_configured:!!facultyProfile?.has_heygen,stage:project&&typeof studioStage==='string'&&['prepare','narration','avatars','production','assemble'].includes(studioStage)?studioStage:'library',counts,issue_code:issue.code,recommended_action:issue.action};
+ return {format:'lectureforge-support-1',release_version:facultyProfile?.release_version||'development',created_utc:new Date().toISOString(),backend_revision:typeof health.backend_revision==='string'?health.backend_revision:'unavailable',worker:health.worker==='working'?'working':health.worker==='idle'?'idle':'unavailable',practice:!!facultyProfile?.practice,eleven_configured:!!facultyProfile?.has_eleven,heygen_configured:!!facultyProfile?.has_heygen,stage:project&&typeof studioStage==='string'&&['prepare','narration','avatars','production','assemble'].includes(studioStage)?studioStage:'library',counts,issue_code:issue.code,recommended_action:issue.action};
 }
 let facultyReportText='';
 $('faculty-help').onclick=()=>action(async()=>{

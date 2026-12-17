@@ -1,4 +1,4 @@
-param([string]$Output='C:\LF-Faculty-Pilot',[string]$Version='0.1.3-pilot')
+param([string]$Output='C:\LF-Version1-QA',[string]$Version='1.0.0-rc2')
 $ErrorActionPreference='Stop'
 if($Version -notmatch '^\d+\.\d+\.\d+(?:-[a-z0-9-]+)?$'){throw 'Invalid version.'}
 $source=Split-Path $PSScriptRoot
@@ -16,6 +16,8 @@ try{
  }
  [ordered]@{path=$rel;sha256=(Get-FileHash $to -Algorithm SHA256).Hash}
  })
+ [ordered]@{version=$Version}|ConvertTo-Json -Compress|Set-Content (Join-Path $payload 'release-version.json') -Encoding UTF8
+ $entries+=@([ordered]@{path='release-version.json';sha256=(Get-FileHash (Join-Path $payload 'release-version.json') -Algorithm SHA256).Hash})
  [ordered]@{schema='lectureforge-faculty-release-1';version=$Version;files=$entries}|ConvertTo-Json -Depth 5|Set-Content (Join-Path $stage 'release.json') -Encoding UTF8
  foreach($f in @('Install-Faculty.ps1','Install-LectureForge.cmd','FACULTY_QUICK_START.md')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $stage}
  $zip=Join-Path $Output ('LectureForge-Faculty-'+$Version+'.zip')

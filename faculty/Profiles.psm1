@@ -82,7 +82,9 @@ function Test-LFFacultyConnections([string]$Store,[string]$Id){
  $p=Read-LFFacultyProfile $Store $Id;$el=Get-LFFacultyPlain $p.eleven_protected;$hg=Get-LFFacultyPlain $p.heygen_protected
  $result=[ordered]@{eleven='Not configured. Add a key and voice ID.';heygen='Optional - not configured.';eleven_ok=$false;heygen_ok=$false}
  if($el -and $p.voice_id){try{$r=Invoke-RestMethod -Method Get -Uri ('https://api.elevenlabs.io/v1/voices/'+[uri]::EscapeDataString($p.voice_id)) -Headers @{'xi-api-key'=$el} -UseBasicParsing -TimeoutSec 15;if($r.voice_id -ne $p.voice_id){throw 'Voice ID did not match.'};$result.eleven='Connected. Voice metadata accessible; no narration generated.';$result.eleven_ok=$true}catch{$result.eleven=Get-LFFacultyConnectionIssue $_}}
- if($hg){try{$null=Invoke-RestMethod -Method Get -Uri 'https://api.heygen.com/v3/avatars/looks?ownership=private&limit=1' -Headers @{'x-api-key'=$hg} -UseBasicParsing -TimeoutSec 15;$result.heygen='Connected. Avatar metadata accessible; no video generated.';$result.heygen_ok=$true}catch{$result.heygen=Get-LFFacultyConnectionIssue $_}}
+ if($hg){try{$r=Invoke-RestMethod -Method Get -Uri 'https://api.heygen.com/v3/avatars/looks?ownership=private&limit=1' -Headers @{'x-api-key'=$hg} -UseBasicParsing -TimeoutSec 15
+  if($r -and $r.PSObject.Properties['data'] -and $r.data -is [array] -and !($r.PSObject.Properties['error'] -and $r.error)){$result.heygen='Connected. Avatar metadata accessible; no video generated.';$result.heygen_ok=$true}else{$result.heygen='HeyGen response could not be verified. Check your key and account; contact support if this persists.'}
+ }catch{$result.heygen=Get-LFFacultyConnectionIssue $_}}
  [pscustomobject]$result
 }
 function Start-LFFacultyProfile([string]$Store,[string]$Id,[switch]$Practice,[switch]$NoBrowser){

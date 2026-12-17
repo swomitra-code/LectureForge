@@ -38,7 +38,7 @@ for(const file of ['selections.js','avatars.js','assembly.js'])run(fs.readFileSy
  assert.ok(!html.includes('id="selection-summary" hidden'));
  await run('loadSelectionReview(true)');
  assert.equal(get('selection-summary').hidden,false);assert.equal(get('authorize-preview').disabled,false);
- assert.match(get('avatar-readiness').textContent,/2 \/ 2/);assert.match(get('avatar-configuration').textContent,/SKM-BLUE-7.*255, 255, 255/);
+ assert.match(get('avatar-readiness').textContent,/2 \/ 2/);assert.ok(get('avatar-configuration').textContent.includes(preset.avatar.name));assert.match(get('avatar-configuration').textContent,/255, 255, 255/);
  assert.match(get('selection-cost').textContent,/2 NEW HeyGen/);assert.equal(get('selection-rows').children.length,2);
  assert.equal(get('authorization-confirmation').hidden,true);assert.equal(get('confirm-avatars').disabled,true);
  await run('loadAvatarStatus()');
