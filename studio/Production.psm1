@@ -83,8 +83,9 @@ function Get-LFPreset([string]$Id='renewable-energy'){
  if($Id -ne 'renewable-energy'){throw 'Unknown production preset.'}
  Get-Content -Encoding UTF8 -Raw (Join-Path $PSScriptRoot 'presets/renewable-energy.json') | ConvertFrom-Json
 }
-function New-LFProject([string]$Root,[string]$Name,[string]$OriginalName,[byte[]]$Bytes,[string]$Preset='renewable-energy',[string]$ExternalPath=''){
+function New-LFProject([string]$Root,[string]$Name,[string]$OriginalName,[byte[]]$Bytes,[string]$Preset='renewable-energy',[string]$ExternalPath='',[string]$OutputMode='avatar'){
  if([string]::IsNullOrWhiteSpace($Name) -or $Name.Length -gt 120){throw 'Enter a project name (1â€“120 characters).'}
+ if(-not $OutputMode){$OutputMode='avatar'};if($OutputMode -notin 'voice','avatar'){throw 'Choose voice-only or avatar + narration.'}
  $settings=Get-LFPreset $Preset
  if($ExternalPath){
   $ExternalPath=[IO.Path]::GetFullPath($ExternalPath)
@@ -112,7 +113,7 @@ function New-LFProject([string]$Root,[string]$Name,[string]$OriginalName,[byte[]
    $slides+=@{number=$n;title=$title;enabled=$true;script='';post_speech_silence_seconds=0;placement_override=$null;status='awaiting script'}
   }
  }finally{$zip.Dispose()}
- $p=@{schema='lectureforge-studio-1';id=$id;name=$Name;version=1;created_utc=[DateTime]::UtcNow.ToString('o');source=@{path='source.pptx';original_name=[IO.Path]::GetFileName($OriginalName);sha256=$asset.sha256;slide_count=$info.slide_count;width_emu=$info.width_emu;height_emu=$info.height_emu};preset=$settings;slides=$slides;recording=$null;provider_calls=0;stage='project setup';assembly_policy='explicit final stage after all enabled avatars are ready'}
+ $p=@{schema='lectureforge-studio-1';id=$id;name=$Name;version=1;created_utc=[DateTime]::UtcNow.ToString('o');source=@{path='source.pptx';original_name=[IO.Path]::GetFileName($OriginalName);sha256=$asset.sha256;slide_count=$info.slide_count;width_emu=$info.width_emu;height_emu=$info.height_emu};preset=$settings;slides=$slides;recording=$null;provider_calls=0;stage='project setup';output_mode=$OutputMode;assembly_policy='explicit final stage after all enabled avatars are ready'}
  if($ExternalPath){$p.source.external_path=$ExternalPath}
  Write-LFJson (Join-Path $dir 'project.json') $p
  Read-LFProject $Root $id
@@ -151,8 +152,18 @@ function Update-LFProject([string]$Root,[string]$Id,$Update){
  foreach($s in $p.slides){$s.status=if(-not $s.enabled){'disabled'}elseif([string]::IsNullOrWhiteSpace($s.script)){'awaiting script'}else{'script ready'}}
  $p.version++;Write-LFJson (Join-Path (Get-LFProjectPath $Root $Id) 'project.json') $p;$p
 }
+# Format preference is not a narration revision or paid production authorization.
+function Set-LFProjectOutputMode([string]$Root,[string]$Id,[string]$Mode){
+ if($Mode -notin 'voice','avatar'){throw 'Choose voice-only or avatar + narration.'}
+ Invoke-LFProjectLock $Root $Id {param($dir)
+  $p=Read-LFProjectUnlocked $Root $Id
+  $p|Add-Member -NotePropertyName output_mode -NotePropertyValue $Mode -Force
+  Write-LFJson (Join-Path $dir 'project.json') $p
+  @{mode=$Mode;project_id=$Id}
+ }
+}
 function Get-LFProjects([string]$Root){
  $dir=Join-Path (Get-LFRoot $Root) 'Projects'
- if(Test-Path $dir){foreach($f in Get-ChildItem -LiteralPath $dir -Directory){if($f.Name -match '^[a-f0-9]{12}$' -and (Test-Path (Join-Path $f.FullName 'project.json'))){$p=Get-Content -Encoding UTF8 -Raw (Join-Path $f.FullName 'project.json')|ConvertFrom-Json;[pscustomobject]@{id=$p.id;name=$p.name;slides=$p.source.slide_count}}}}
+ if(Test-Path $dir){foreach($f in Get-ChildItem -LiteralPath $dir -Directory){if($f.Name -match '^[a-f0-9]{12}$' -and (Test-Path (Join-Path $f.FullName 'project.json'))){$p=Get-Content -Encoding UTF8 -Raw (Join-Path $f.FullName 'project.json')|ConvertFrom-Json;[pscustomobject]@{id=$p.id;name=$p.name;slides=$p.source.slide_count;output_mode=if($p.PSObject.Properties.Name -contains 'output_mode'){$p.output_mode}else{$null}}}}}
 }
-Export-ModuleMember -Function Read-LFSharedJson,Get-LFRoot,Write-LFJson,Get-LFProjectPath,Read-LFProject,Get-LFPreset,New-LFProject,Update-LFProject,Get-LFProjects,ConvertFrom-LFScripts,Invoke-LFProjectLock,Restore-LFSourceTransaction
+Export-ModuleMember -Function Read-LFSharedJson,Get-LFRoot,Write-LFJson,Get-LFProjectPath,Read-LFProject,Get-LFPreset,New-LFProject,Update-LFProject,Get-LFProjects,Set-LFProjectOutputMode,ConvertFrom-LFScripts,Invoke-LFProjectLock,Restore-LFSourceTransaction

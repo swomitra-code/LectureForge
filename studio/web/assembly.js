@@ -1,6 +1,6 @@
 'use strict';
 let assemblyReady=null,assemblyProject=null,assemblyBusy=false,assemblySubmitting=false,assemblyState=null,choiceTimer=null;
-const assemblyMode=()=>$('assembly-mode').value==='voice'?'voice':'avatar';
+const assemblyMode=()=>typeof studioOutputMode==='function'?studioOutputMode():($('assembly-mode').value==='voice'?'voice':'avatar');
 function setAssemblyModeUI(){const voice=assemblyMode()==='voice';$('assembly-placement-panel').hidden=voice;$('assembly-mode-help').textContent=voice?'Embed the selected narration on each enabled slide. No new avatar jobs or HeyGen charges; existing submitted jobs are unaffected.':'Embed verified presenter video on each enabled slide.';$('create-recording').textContent=voice?'Create voice-only PowerPoint':'Create recording PowerPoint';}
 function placementForm(){if(!assemblyReady)return;const n=Number($('placement-slide').value);const p=assemblyReady.placement.overrides.find(x=>x.slide===n)?.placement||assemblyReady.default_placement;for(const k of ['left','top','width'])$('placement-'+k).value=(p[k]*100).toFixed(4);}
 async function checkAssembly(refreshPlacement=true){
@@ -24,7 +24,7 @@ async function loadAssembly(){
  assemblyBusy=true;const id=project.id;
  try{
   const changedProject=assemblyProject!==id;
-  if(changedProject){assemblyReady=null;assemblyState=null;assemblyProject=id;$('assembly-mode').value=localStorage.getItem('lectureforge-output:'+id)==='voice'?'voice':'avatar';await checkAssembly();}
+  if(changedProject){assemblyReady=null;assemblyState=null;assemblyProject=id;$('assembly-mode').value=assemblyMode();await checkAssembly();}
   const d=await request('/api/assembly-status?id='+id);
   if(project?.id!==id)return;
   assemblyState=d;const c=d.current,active=c&&!['Complete','Exception'].includes(c.stage);
@@ -54,7 +54,7 @@ async function createRecording(){
  }catch(e){$('assembly-progress').textContent='Assembly request failed - '+e.message;throw e;}
  finally{assemblySubmitting=false;await loadAssembly();if(!submitted)$('create-recording').disabled=offlineQA||dirty||!assemblyReady?.ready;}
 }
-$('assembly-mode').onchange=()=>action(async()=>{if(!project)return;assemblyReady=null;$('create-recording').disabled=true;localStorage.setItem('lectureforge-output:'+project.id,assemblyMode());await checkAssembly();});
+$('assembly-mode').onchange=()=>action(async()=>{if(!project)return;const mode=$('assembly-mode').value;try{await studioSetFormat(mode);}finally{studioSyncFormat();}});
 $('check-assembly').onclick=()=>action(checkAssembly);$('create-recording').onclick=$('retry-assembly').onclick=()=>action(createRecording);$('placement-slide').onchange=placementForm;
 async function savePlacement(reset){if(!assemblyReady)await checkAssembly();const width=Number($('placement-width').value)/100;const p=reset?null:{left:Number($('placement-left').value)/100,top:Number($('placement-top').value)/100,width,height:width*project.source.width_emu/project.source.height_emu*560/640};await request('/api/assembly-placement?id='+project.id,{slide:Number($('placement-slide').value),placement:p,version:assemblyReady.placement.version});await checkAssembly();message('Placement saved. Narration and avatar media are unchanged.');}
 $('placement-save').onclick=()=>action(()=>savePlacement(false));$('placement-reset').onclick=()=>action(()=>savePlacement(true));

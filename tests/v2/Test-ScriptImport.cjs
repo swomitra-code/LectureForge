@@ -23,19 +23,20 @@ class Element {
  let diagnostic=''; server.stderr.on('data',d=>diagnostic+=d); server.stdout.resume();
  const base=`http://127.0.0.1:${port}`;
  try {
-  let boot;
+  let boot,confirmOverwrite=false;
   for(let i=0;i<80;i++){try{boot=await (await fetch(base+'/api/bootstrap')).json();break;}catch{await sleep(100);}}
   assert.ok(boot,'Server started: '+diagnostic);
-  const allowed=new Set(['/api/bootstrap','/api/new','/api/save','/api/narration','/api/project']);
+  const allowed=new Set(['/api/bootstrap','/api/new','/api/save','/api/narration','/api/project','/api/workflow-mode']);
   const calls=[];
   async function transport(url,options){
    assert.ok(allowed.has(new URL(url,base).pathname),'Unexpected or paid endpoint: '+url);
    calls.push(url); return fetch(new URL(url,base),options);
   }
-  const created=await transport('/api/new?name=HTTP-import&filename=input.pptx&preset=renewable-energy',{method:'POST',headers:{'X-LF-Token':boot.token,'Content-Type':'application/octet-stream'},body:fs.readFileSync(fixture.source)});
-  assert.equal(created.status,200); const project=await created.json();
+  const created=await transport('/api/new?name=HTTP-import&filename=input.pptx&preset=renewable-energy&mode=voice',{method:'POST',headers:{'X-LF-Token':boot.token,'Content-Type':'application/octet-stream'},body:fs.readFileSync(fixture.source)});
+  assert.equal(created.status,200); const project=await created.json();assert.equal(project.output_mode,'voice');
+  const switched=await transport('/api/workflow-mode?id='+project.id,{method:'POST',headers:{'X-LF-Token':boot.token,'Content-Type':'application/json'},body:JSON.stringify({mode:'avatar'})});assert.equal(switched.status,200);const reopened=await (await transport('/api/project?id='+project.id)).json();assert.equal(reopened.output_mode,'avatar');assert.equal(reopened.version,project.version);project.output_mode=reopened.output_mode;console.log('PASS: format saved on creation and switched without changing project revision');
   const elements=new Map(); const get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
-  const context=vm.createContext({document:{getElementById:get,createElement:()=>new Element(),createTextNode:text=>({textContent:text}),querySelectorAll:()=>[]},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},fetch:transport,setInterval(){},URLSearchParams,confirm(){throw Error('Import must not ask for generation');}});
+  const context=vm.createContext({document:{getElementById:get,createElement:()=>new Element(),createTextNode:text=>({textContent:text}),querySelectorAll:()=>[]},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},fetch:transport,setInterval(){},URLSearchParams,confirm(text){assert.match(text,/replace existing text/);return confirmOverwrite;}});
   vm.runInContext(fs.readFileSync(path.join(repo,'studio/web/studio.js'),'utf8'),context);
   const run=code=>vm.runInContext(code,context);
   context.inputProject=project;
@@ -48,11 +49,12 @@ class Element {
   await settled();
   const minimal="Slide 1:\nHere is the question for this lesson.\n\nSlide 2:\nNow let's make the puzzle harder.";
   async function importText(text){get('script-import').value=text;await get('import').onclick();await settled();assert.equal(get('message').textContent,'Scripts imported and saved.');}
-  await importText(minimal);
+  get('script-file').files=[{name:'first.txt',text:async()=>minimal}];await get('script-file').onchange();await settled();assert.match(get('script-import-status').textContent,/Imported and saved: first.txt/);
   assert.equal(run('project.slides[0].script'),'Here is the question for this lesson.');
   assert.ok(run('narration.slides.every(s=>Array.isArray(s.takes)&&s.takes.length===0)'));
   assert.equal(get('takes').children.length,3);
-  console.log('PASS: new lecture -> Import click -> HTTP save -> narration JSON -> progress and review render');
+  console.log('PASS: choose file once -> automatic HTTP save -> narration JSON -> progress and review render');
+  const beforeCancelled=run('JSON.stringify(project.slides)');get('script-file').files=[{name:'replacement.txt',text:async()=>"Slide 1:\nReplacement."}];await get('script-file').onchange();assert.equal(run('JSON.stringify(project.slides)'),beforeCancelled);assert.match(get('script-import-status').textContent,/cancelled/);confirmOverwrite=true;await get('script-file').onchange();await settled();assert.equal(run('project.slides[0].script'),'Replacement.');console.log('PASS: existing scripts require confirmation before automatic replacement');
   const text=Array.from({length:20},(_,i)=>`Slide ${i+1}:\nNarration ${i+1}.`).join('\n\n');
   await importText(text); const before=run('JSON.stringify(project.slides)');await importText(text);
   assert.equal(run('JSON.stringify(project.slides)'),before);

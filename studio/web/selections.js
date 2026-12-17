@@ -56,7 +56,7 @@ function renderSelectionReview(){
  $('confirm-avatars').disabled=selectionBusy||d.review_stale||!s.can_authorize||already||!reviewed;
 }
 async function reviewSelections(){
- await save();await loadSelectionReview();
+ await save();if(typeof studioOutputMode==='function'&&studioOutputMode()==='voice'){studioNavigate('assemble');return;}await loadSelectionReview();
  await request('/api/selection-review?id='+project.id,{expected:selectionReview.current.binding_sha256,phase:'review'});
  await loadSelectionReview();$('review-panel').hidden=true;$('selection-summary').hidden=false;if(typeof studioNavigate==='function')studioNavigate('avatars');$('selection-summary').scrollIntoView({block:'start'});
 }

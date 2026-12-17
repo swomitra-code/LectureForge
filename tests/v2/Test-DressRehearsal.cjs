@@ -47,7 +47,7 @@ async function upload(selector,file){const d=await command('DOM.getDocument');co
  await until("document.getElementById('preset').options.length>0");check('Renewable Energy preset available in New Lecture',await evaluate("document.getElementById('preset').selectedOptions[0].textContent.includes('Renewable')"));
  await evaluate("document.querySelector('#new-form button').click()");await until("!document.getElementById('project').hidden");id=await evaluate("localStorage.getItem('lectureforge-project')");
  check('Fresh project created through source upload UI',!!id&&await evaluate("document.getElementById('source').textContent.includes('14 slides')"));
- await evaluate("document.getElementById('script-file').closest('details').open=true");await upload('#script-file',path.join(root,'scripts.md'));await until("document.getElementById('script-import').value.includes('## Slide 14')");await click('import');await until("document.getElementById('message').textContent==='Scripts imported and saved.'");
+ await upload('#script-file',path.join(root,'scripts.md'));await until("document.getElementById('script-import-status').textContent.includes('Imported and saved:')");
  await evaluate("const p=document.querySelector('[data-number=\"8\"] .pause');p.value='6';p.dispatchEvent(new Event('input',{bubbles:true}))");await click('save');await until("document.getElementById('saved').textContent==='Saved'");
  check('All scripts and Slide 8 prepared pause saved via Studio',await evaluate("[...document.querySelectorAll('#slides .script')].every(s=>s.value.length>0)&&document.querySelector('[data-number=\"8\"] .pause').value==='6'"));
  await ps('import');}

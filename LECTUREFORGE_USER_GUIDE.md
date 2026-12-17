@@ -9,8 +9,7 @@ keys. Keep API keys out of scripts, lecture files, and browser fields.
 
 ## Workspace navigation (UI redesign branch)
 
-Use the five-stage sidebar to move freely between Prepare, Narration, Avatars,
-Production and Assemble. Studio remembers your most recently viewed stage and
+Choose the lecture format when creating a lecture, or change it in Prepare or Assemble. Avatar + narration uses five stages; voice-only uses Prepare, Narration and Assemble, with no avatar authorization required. Studio remembers your most recently viewed stage and
 slide in this browser. Click the slide thumbnails or filter slides by selection
 status, then choose the preferred take. Optional auto-advance moves to the next
 slide only after a selection is saved. Edit this script opens the existing editor
@@ -26,13 +25,12 @@ PowerPoint. See studio/WORKSPACE_UI.md for isolated QA and preview instructions.
    in your default browser. Launching it again returns to the running instance.
 2. Choose **New Lecture** and enter a project name.
 3. Select your PowerPoint. LectureForge copies it; the original stays unchanged.
-4. Select **Renewable Energy** and import scripts using headings like `## Slide 1`.
-   Edit scripts and enabled slides as needed, then **Save Changes**. Optional
+4. Choose **Avatar + narration** or **Voice-only narration**. Choose the script file using headings like `## Slide 1`; it imports and saves automatically. Confirm replacement only if scripts already exist. Pasting remains available. Edit scripts and enabled slides as needed, then **Save Changes**. Optional
    silence after speech must be set before generating and reviewing candidates.
 5. Click **GENERATE 3 TAKES** and confirm the displayed number of new generations.
 6. **Review Narration**, play the three takes, and select your preference. Use
    **Previous Slide**, **Next Slide**, or the slide selector to move quickly.
-7. Click **REVIEW SELECTIONS**. Check every mapping and any prepared pause.
+7. For voice-only, click **Continue to assembly**, skipping steps 8-9. For avatars, click **Review avatar plan** and check every mapping and any prepared pause.
 8. Click **GENERATE AVATARS FOR SELECTED TAKES**, inspect the exact summary and
    new-job count, then **CONFIRM GENERATE FOR THESE SELECTIONS**.
 9. Watch the dashboard until every enabled slide is **Avatar Ready**.
@@ -52,9 +50,7 @@ to the replacement and approve it explicitly. A failed replacement can restore
 the previous audio without another provider call; listen and select it again.
 
 For a lecture without a presenter video, select the approved narration for each
-enabled slide and choose **Assemble voice-only** in Narration. Alternatively,
-choose **Voice-only narration** under Output type in Assemble. The output
-choice is remembered per project in this browser. Avatar generation and video
+enabled slide. Select **Voice-only narration** at new-lecture setup or under Lecture format in Prepare; click **Continue to assembly** in Narration. You can also switch output type in Assemble. The output choice is saved on the project, not just the browser. Avatar generation and video
 readiness are not required. Existing separately authorized provider jobs are
 not cancelled. Select **Create voice-only PowerPoint** to create a separate
 *_VOICE_ONLY.pptx derivative. It embeds the exact approved MP3 or prepared WAV
@@ -68,7 +64,8 @@ decks remain intact. Slides with existing media are blocked rather than risking
 ambiguous playback. Choose Avatar + narration to return to the standard workflow.
 The isolated QA preview permits readiness checks but intentionally blocks real
 generation and final assembly. Native PowerPoint voice-only assembly must pass
-the desktop fixture test before promotion.
+the desktop fixture test before promotion. Source fingerprint and reload controls are under **Source details and maintenance** in Prepare.
+
 ## Reload an edited source PowerPoint
 
 Use **Open Source Folder** to find the external PPTX. Edit it in PowerPoint, save

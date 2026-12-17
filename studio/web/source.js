@@ -27,8 +27,8 @@ async function createSourceLecture(){
  if(!sourceChoice)throw Error('Choose a source PowerPoint first.');
  sourceButtons(true);message('Copying and inspecting PowerPoint...');
  try{
-  const p=await request('/api/new-source',{name:$('name').value,preset:$('preset').value,choice:sourceChoice.choice});
-  renderProject(p);try{await request('/api/thumbnails?id='+p.id,{});message('Lecture created. Slide previews are preparing. Import or edit its scripts.');}catch(e){message('Lecture created. Slide previews could not be queued; use Refresh previews. '+e.message,true);}
+  const p=await request('/api/new-source',{name:$('name').value,preset:$('preset').value,choice:sourceChoice.choice,output_mode:$('new-output-mode').value==='voice'?'voice':'avatar'});
+  renderProject(p);if(typeof studioNavigate==='function')studioNavigate('prepare');try{await request('/api/thumbnails?id='+p.id,{});message('Lecture created. Slide previews are preparing. Import or edit its scripts.');}catch(e){message('Lecture created. Slide previews could not be queued; use Refresh previews. '+e.message,true);}
  }finally{sourceButtons(false);}
 }
 function showSourceComparison(c,id){

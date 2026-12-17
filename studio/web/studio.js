@@ -1,21 +1,41 @@
 'use strict';
 const regeneratingTakes=new Set();
-let offlineQA=false;let token='',project=null,dirty=false,projects=[],narration=null,reviewNumber=1,reviewSignature='',polling=false,stopped=false,narrationDefaults=null,testSubmitting=false;
+let scriptImportBusy=false;let offlineQA=false;let token='',project=null,dirty=false,projects=[],narration=null,reviewNumber=1,reviewSignature='',polling=false,stopped=false,narrationDefaults=null,testSubmitting=false;
 const $=id=>document.getElementById(id);
 function message(text,error=false){$('message').textContent=text;$('message').classList.toggle('error',error);}
 async function request(path,body,raw=false){const options=body===undefined?{}:{method:'POST',headers:{'X-LF-Token':token,'Content-Type':raw?'application/octet-stream':'application/json'},body:raw?body:JSON.stringify(body)};const r=await fetch(path,options);const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
 function changed(){dirty=true;$('saved').textContent='Unsaved changes';}
-function renderProject(p){if(typeof clearSourceComparison==='function')clearSourceComparison();project=p;dirty=false;localStorage.setItem('lectureforge-project',p.id);$('home').hidden=true;$('project').hidden=false;$('project-name').textContent=p.name;$('source').textContent=`${p.source.original_name} · ${p.source.slide_count} slides · source SHA-256 ${p.source.sha256}`;$('preset-info').textContent=p.preset.name;$('saved').textContent='Saved';$('slides').replaceChildren();
+function renderProject(p){if(typeof clearSourceComparison==='function')clearSourceComparison();project=p;dirty=false;localStorage.setItem('lectureforge-project',p.id);$('home').hidden=true;$('project').hidden=false;$('project-name').textContent=p.name;$('source').textContent=`${p.source.original_name} (${p.source.slide_count} slides)`;$('source-fingerprint').textContent='File fingerprint (SHA-256): '+p.source.sha256;$('preset-info').textContent=p.preset.name;$('saved').textContent='Saved';$('slides').replaceChildren();
  for(const s of p.slides){const row=document.createElement('article');row.className='slide'+(s.enabled?'':' disabled');row.dataset.number=s.number;const heading=document.createElement('h3');const label=document.createElement('label');const enabled=document.createElement('input');enabled.type='checkbox';enabled.checked=s.enabled;enabled.className='enabled';label.append(enabled,document.createTextNode(`Slide ${s.number} — ${s.title}`));heading.append(label);const scriptLabel=document.createElement('label');scriptLabel.textContent='Narration script';const script=document.createElement('textarea');script.rows=5;script.value=s.script;script.className='script';scriptLabel.append(script);const pauseLabel=document.createElement('label');pauseLabel.textContent='Silence after speech (seconds)';const pause=document.createElement('input');pause.type='number';pause.min='0';pause.max='120';pause.step='0.001';pause.value=s.post_speech_silence_seconds;pause.className='pause';pauseLabel.append(pause);row.append(heading,scriptLabel,pauseLabel);row.addEventListener('input',()=>{row.classList.toggle('disabled',!enabled.checked);changed();});$('slides').append(row);} renderNarrationSettings(); reviewSignature=''; narration=null; action(loadNarration);if(typeof loadSelectionReview==='function')action(()=>loadSelectionReview(true));if(typeof studioProjectRendered==='function')studioProjectRendered();}
 async function openProject(id){renderProject(await request('/api/project?id='+encodeURIComponent(id)));message('Project loaded.');await request('/api/thumbnails?id='+id,{});}
-async function refresh(){const d=await request('/api/bootstrap');token=d.token;offlineQA=d.offline_qa===true;if(typeof studioUpdateMode==='function')studioUpdateMode();projects=d.projects;narrationDefaults=d.presets[0].narration;$('root').textContent='Projects: '+d.root;$('preset').replaceChildren();for(const p of d.presets){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;$('preset').append(o);}$('project-list').replaceChildren();for(const p of projects){const b=document.createElement('button');b.className='secondary';b.textContent=`${p.name} · ${p.slides} slides`;if(typeof studioDecorateProjectCard==='function')studioDecorateProjectCard(b,p);b.onclick=()=>action(()=>openProject(p.id));$('project-list').append(b);}if(!projects.length)$('project-list').textContent='No saved lectures yet.';}
+async function refresh(){const d=await request('/api/bootstrap');token=d.token;offlineQA=d.offline_qa===true;if(typeof studioUpdateMode==='function')studioUpdateMode();projects=d.projects;narrationDefaults=d.presets[0].narration;$('root').textContent='Projects: '+d.root;$('preset').replaceChildren();for(const p of d.presets){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;$('preset').append(o);}$('preset-label').hidden=d.presets.length<=1;$('project-list').replaceChildren();for(const p of projects){const b=document.createElement('button');b.className='secondary';b.textContent=`${p.name} · ${p.slides} slides`;if(typeof studioDecorateProjectCard==='function')studioDecorateProjectCard(b,p);b.onclick=()=>action(()=>openProject(p.id));$('project-list').append(b);}if(!projects.length)$('project-list').textContent='No saved lectures yet.';}
 async function action(fn){try{await fn();}catch(e){message(e.message,true);}}
 async function save(){if(!project||!dirty)return;const slides=[...$('slides').children].map(r=>({number:Number(r.dataset.number),enabled:r.querySelector('.enabled').checked,script:r.querySelector('.script').value,post_speech_silence_seconds:Number(r.querySelector('.pause').value)}));renderProject(await request('/api/save?id='+project.id,{version:project.version,slides,narration_settings:readNarrationSettings()}));message('Changes saved.');}
 $('new').onclick=()=>{$('new-form').hidden=false;$('projects').hidden=true;$('name').focus();};$('open').onclick=()=>action(async()=>{await refresh();$('projects').hidden=false;$('new-form').hidden=true;});
 $('new-form').onsubmit=e=>{e.preventDefault();action(createSourceLecture);};
 $('save').onclick=()=>action(save);$('back').onclick=()=>action(async()=>{await save();project=null;localStorage.removeItem('lectureforge-project');$('project').hidden=true;$('home').hidden=false;await refresh();});
-$('script-file').onchange=()=>action(async()=>{$('script-import').value=await $('script-file').files[0].text();});
-$('import').onclick=()=>action(async()=>{await save();renderProject(await request('/api/save?id='+project.id,{version:project.version,script_import:$('script-import').value}));message('Scripts imported and saved.');});
+async function importScripts(text,id){
+ if(!project||project.id!==id)return;
+ if(!text.trim())throw Error('Choose a script file or paste slide scripts first.');
+ await save();if(project?.id!==id)return;
+ const updated=await request('/api/save?id='+id,{version:project.version,script_import:text});
+ if(project?.id!==id)return;
+ renderProject(updated);message('Scripts imported and saved.');
+}
+$('script-file').onchange=()=>action(async()=>{
+ const file=$('script-file').files?.[0],id=project?.id;if(!file||!id||scriptImportBusy)return;
+ scriptImportBusy=true;$('script-file').disabled=$('import').disabled=true;
+ try{
+  const text=await file.text();if(project?.id!==id)return;
+  $('script-import').value=text;
+  const existing=project.slides.some(s=>s.script?.trim())||[...$('slides').children].some(r=>r.querySelector('.script')?.value?.trim());
+  if(existing&&!confirm('Import '+file.name+'? Scripts for matching slide numbers will replace existing text. Other slides and saved media are preserved.')){$('script-import-status').textContent='Import cancelled. Existing scripts were not changed.';return;}
+  await importScripts(text,id);
+  if(project?.id===id){$('script-import-status').textContent='Imported and saved: '+file.name;$('script-paste').open=false;}
+ }catch(e){if(project?.id===id){$('script-paste').open=true;$('script-import-status').textContent='File could not be imported. Correct the pasted text or choose a different file.';}throw e;}
+ finally{scriptImportBusy=false;$('script-file').value='';$('script-file').disabled=$('import').disabled=false;}
+});
+$('import').onclick=()=>action(async()=>{if(scriptImportBusy||!project)return;scriptImportBusy=true;$('import').disabled=true;try{await importScripts($('script-import').value,project.id);$('script-import-status').textContent='Pasted scripts imported and saved.';}finally{scriptImportBusy=false;$('import').disabled=false;}});
 for(const [id,value] of [['enable-all',true],['disable-all',false]])$(id).onclick=()=>{for(const row of $('slides').children){row.querySelector('.enabled').checked=value;row.classList.toggle('disabled',!value);}changed();};
 $('folder').onclick=()=>action(async()=>{const result=await request('/api/folder?id='+project.id,{});message(result.message);});
 $('stop').onclick=()=>action(async()=>{await save();await request('/api/stop',{});dirty=false;stopped=true;document.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=true);message('LectureForge stopped. Your projects are saved. Double-click LectureForge.cmd to return.');});
@@ -40,7 +60,7 @@ function renderReview(){
  if(!slides.some(s=>s.number===reviewNumber))reviewNumber=slides[0].number;
  const s=slides.find(s=>s.number===reviewNumber),n=narration.slides.find(s=>s.number===reviewNumber);
  $('test-slide').value=String(reviewNumber);renderTestTake();
- const optionSignature=slides.map(s=>s.number).join(',');if($('review-slide').dataset.options!==optionSignature){$('review-slide').replaceChildren();for(const s of slides){const o=document.createElement('option');o.value=s.number;o.textContent='Slide '+s.number;o.selected=s.number===reviewNumber;$('review-slide').append(o);}$('review-slide').dataset.options=optionSignature;}$('review-slide').value=String(reviewNumber);
+ const optionSignature=slides.map(s=>s.number).join(',');if($('review-slide').dataset.options!==optionSignature){$('review-slide').replaceChildren();for(const s of slides){const o=document.createElement('option');o.value=s.number;o.textContent='Slide '+s.number;o.selected=s.number===reviewNumber;$('review-slide').append(o);}$('review-slide').dataset.options=optionSignature;}$('review-slide').value=String(reviewNumber);$('review-position').textContent=(slides.findIndex(x=>x.number===reviewNumber)+1)+' of '+slides.length+' enabled slides';
  $('previous').disabled=slides[0].number===reviewNumber;$('next').disabled=slides.at(-1).number===reviewNumber;
  $('review-title').textContent=`Slide ${s.number} - ${s.title}`;$('review-script').textContent=s.script;
  $('selection').textContent=n.selected_take?`Selected: Take ${n.selected_take}`:'No take selected';$('change-selection').disabled=!n.selected_take;

@@ -84,7 +84,7 @@ try{
    $stream.ReadTimeout=15000
    $body=New-Object byte[] ([int]$size);$read=0
    while($read -lt $size){$got=$stream.Read($body,$read,[int]$size-$read);if($got -le 0){throw 'Incomplete upload.'};$read+=$got}
-   if($offlineQA -and $method -eq 'POST' -and $path -notin @('/api/source-choose','/api/new-source','/api/new','/api/save','/api/thumbnails','/api/source-compare','/api/source-reload','/api/source-folder','/api/folder','/api/selection-review','/api/selection-change','/api/narration-select','/api/narration-restore','/api/engine-settings','/api/engine-choice','/api/assembly-placement','/api/output-choose','/api/stop')){throw 'Offline QA: paid media generation, provider access, and final assembly are disabled. Use the production Studio for those operations.'}
+   if($offlineQA -and $method -eq 'POST' -and $path -notin @('/api/source-choose','/api/new-source','/api/new','/api/save','/api/workflow-mode','/api/thumbnails','/api/source-compare','/api/source-reload','/api/source-folder','/api/folder','/api/selection-review','/api/selection-change','/api/narration-select','/api/narration-restore','/api/engine-settings','/api/engine-choice','/api/assembly-placement','/api/output-choose','/api/stop')){throw 'Offline QA: paid media generation, provider access, and final assembly are disabled. Use the production Studio for those operations.'}
    if($method -eq 'GET' -and $path -eq '/api/health'){
     $beatFile=Join-Path $root "$Instance.worker.json"
     $beat=if(Test-Path $beatFile){Read-WorkerHeartbeat $beatFile}else{[pscustomobject]@{stage='starting';utc=[DateTime]::UtcNow.ToString('o')}}
@@ -239,10 +239,13 @@ try{
     $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
     $choice=Get-LFSourceChoice $root $data.choice
     if($choice.state -ne 'selected'){throw 'Choose a source PowerPoint first.'}
-    Reply $stream 200 (New-LFProject $root $data.name ([IO.Path]::GetFileName($choice.path)) ([IO.File]::ReadAllBytes($choice.path)) $data.preset $choice.path)
+    Reply $stream 200 (New-LFProject $root $data.name ([IO.Path]::GetFileName($choice.path)) ([IO.File]::ReadAllBytes($choice.path)) $data.preset $choice.path $data.output_mode)
    }elseif($method -eq 'POST' -and $path -eq '/api/new'){
     if($headers['content-type'] -ne 'application/octet-stream'){throw 'Expected a PPTX upload.'}
-    Reply $stream 200 (New-LFProject $root $query['name'] $query['filename'] $body $query['preset'])
+    Reply $stream 200 (New-LFProject $root $query['name'] $query['filename'] $body $query['preset'] '' $query['mode'])
+   }elseif($method -eq 'POST' -and $path -eq '/api/workflow-mode'){
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    Reply $stream 200 (Set-LFProjectOutputMode $root $query['id'] $data.mode)
    }elseif($method -eq 'POST' -and $path -eq '/api/save'){
     $update=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
     Reply $stream 200 (Invoke-LFNarrationLock $root $query['id'] {param($dir) Update-LFProject $root $query['id'] $update})

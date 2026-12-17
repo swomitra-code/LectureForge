@@ -117,3 +117,10 @@ Independent Dec 17 verification: real `/api/source-choice` and `/api/new-source`
   gate. Run Test-VoiceOnlyAssembly.ps1 -Desktop while PowerPoint is closed in
   the interactive Windows session. The test refuses to use an existing user
   presentation. Do not merge/promote until native acceptance is complete.
+## Setup workflow refinement (Dec 17, 2026)
+
+- Source PowerPoint now shows filename and slide count; fingerprint and maintenance actions are collapsed.
+- The single available production preset is hidden in new lecture setup. Choose the output format at creation, in Prepare, or in Assemble. Format is persisted in project.json independently of the script revision; existing approved assets and jobs are untouched. Voice-only hides required avatar stages and uses Continue to assembly. Previously authorized avatar jobs can still be monitored.
+- File selection automatically imports and saves scripts. Existing scripts require replacement confirmation; cancellation and invalid files do not overwrite saved scripts. Manual paste remains available. Slide jump moved into the thumbnail navigator, and the primary continuation action follows the chosen format.
+- Test-ScriptImport.ps1 (actual HTTP/UI), Test-NarrationRegeneration.ps1, Test-SourceRefreshUI.cjs, Test-VoiceOnlyAssembly.ps1, and 21 independent headless Edge workflow checks passed. No paid services called.
+- Desktop Commander executed Test-VoiceOnlyAssembly.ps1 -Desktop using an isolated, three-slide editable PowerPoint created by COM (two enabled and one disabled). The first run revealed PowerPoint normalizes StopAfterSlides to zero for current-slide playback; corrected the setter and validation to match the documented semantics. Rerun passed native save, reopen, exact embedded MP3 and WAV hashes/decoding, slide count, slide structure, autoplay configuration, and no provider calls. An additional slideshow probe reported end positions on both slides without manually calling Play; incremental position timing was inconclusive, and actual audible playback was not independently listened to. The original source and user-owned decks were not modified.

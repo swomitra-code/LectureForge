@@ -301,7 +301,7 @@ function New-V2RecordingBatch {
     $m=$slide.Shapes.AddMediaObject2($a.path,$false,$true,($sw+12),0,24,24)
     $m.Name='LectureForge_Narration_Slide'+$number.ToString('00');$m.Left=$sw+12;$m.Top=0
     $m.AnimationSettings.Animate=-1;$m.AnimationSettings.PlaySettings.PlayOnEntry=-1
-    $m.AnimationSettings.PlaySettings.LoopUntilStopped=0;$m.AnimationSettings.PlaySettings.StopAfterSlides=1
+    $m.AnimationSettings.PlaySettings.LoopUntilStopped=0;$m.AnimationSettings.PlaySettings.PauseAnimation=0;$m.AnimationSettings.PlaySettings.StopAfterSlides=0
     $play=$null;for($i=1;$i -le $slide.TimeLine.MainSequence.Count;$i++){$effect=$slide.TimeLine.MainSequence.Item($i);if($effect.Shape.Id -eq $m.Id -and $effect.EffectType -eq 83){$play=$effect;break}}
     if(-not $play){throw 'PowerPoint did not create a narration playback effect.'};$play.MoveTo(1);$play.Timing.TriggerType=2
     continue
@@ -328,7 +328,7 @@ function New-V2RecordingBatch {
     $m=$media[0];$exclude=[int]$m.Id
     if($Mode -eq 'voice'){
      $auto=$false;for($i=1;$i -le $slide.TimeLine.MainSequence.Count;$i++){$effect=$slide.TimeLine.MainSequence.Item($i);if($effect.Shape.Id -eq $m.Id -and $effect.EffectType -eq 83 -and $effect.Timing.TriggerType -eq 2){$auto=$true}}
-     if(-not $auto -or $slide.TimeLine.MainSequence.Item(1).Shape.Id -ne $m.Id -or $m.AnimationSettings.PlaySettings.PlayOnEntry -ne -1 -or $m.AnimationSettings.PlaySettings.StopAfterSlides -ne 1 -or $m.AnimationSettings.PlaySettings.LoopUntilStopped -ne 0 -or $m.Left -lt $sw){throw "Slide $n narration autoplay, stop, or off-slide placement mismatch."}
+     if(-not $auto -or $slide.TimeLine.MainSequence.Item(1).Shape.Id -ne $m.Id -or $m.AnimationSettings.PlaySettings.PlayOnEntry -ne -1 -or $m.AnimationSettings.PlaySettings.StopAfterSlides -ne 0 -or $m.AnimationSettings.PlaySettings.PauseAnimation -ne 0 -or $m.AnimationSettings.PlaySettings.LoopUntilStopped -ne 0 -or $m.Left -lt $sw){throw "Slide $n narration autoplay, stop, or off-slide placement mismatch."}
      $result.autoplay=$true;$result.audio_off_slide=$true
     }else{
     foreach($key in 'left','top','width','height'){$scale=if($key -in 'left','width'){$sw}else{$sh};if([math]::Abs($m.$key-$p.$key*$scale) -gt .002){throw "Slide $n placement mismatch: $key"}}

@@ -52,6 +52,15 @@ main{padding-top:14px}
 .script-pane-heading{display:flex;align-items:center;justify-content:space-between;gap:7px;margin:0 0 6px}.script-pane-heading h4{font-size:14px}.script-pane-heading button{font-size:12px;padding:5px 8px}.studio-script-pane{min-width:0}
 @media(min-width:1151px){.studio-preview-pane .studio-script-pane{grid-column:2;grid-row:1}.studio-preview-pane #review-script{max-height:215px}}
 
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.prepare-source #source{font-size:16px;font-weight:600;color:var(--ink)}.prepare-format select{margin-top:12px}.prepare-format p{margin-bottom:0}
+#source-maintenance,#script-paste{padding:9px 0 0;margin:10px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none}
+#source-fingerprint{font-size:12px;overflow-wrap:anywhere}.script-import-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#prepare-script-count{font-size:13px;font-weight:650;color:#92530f}#prepare-script-count[data-ready=true]{color:var(--success)}
+#prepare-missing-scripts{margin:6px 0 10px}#script-import-status{margin:6px 0}.jump-label{font-size:12px;margin:10px 0 0!important}
+#studio-steps[data-mode=voice] [data-step=production]{grid-template-columns:1fr}#studio-steps[data-mode=voice] [data-step=production] strong,#studio-steps[data-mode=voice] [data-step=production] small{grid-column:1}
+@media(min-width:1000px){.workspace-ready #stage-prepare.is-current{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:14px;align-items:start}.workspace-ready #stage-prepare.is-current>.stage-heading,.workspace-ready #stage-prepare.is-current>#studio-script-import,.workspace-ready #stage-prepare.is-current>#studio-script-editor{grid-column:1/-1;margin:0}.workspace-ready #stage-prepare.is-current>.panel{margin:0}}
+@media(max-width:760px){#studio-steps[data-mode=voice]{grid-template-columns:repeat(auto-fit,minmax(82px,1fr))}.slide-nav-head{display:grid;grid-template-columns:auto 1fr;gap:5px 8px}.slide-nav-head select{margin:0}.slide-nav-head .jump-label{margin:0!important}}
 #studio-mode-banner{padding:10px 14px;margin:0 0 12px;background:#fff3cc;color:#694700;border:1px solid #e6c978;border-radius:8px;font-weight:700;line-height:1.45;font-size:13px}
 
 .preview-error{padding:10px 12px;border:1px solid #e2c58b;border-radius:7px;background:#fffae9;color:#744e13;font-size:13px;overflow-wrap:anywhere;margin:8px 0}
