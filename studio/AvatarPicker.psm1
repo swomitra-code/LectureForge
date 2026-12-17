@@ -48,12 +48,11 @@ function Set-LFProjectAvatar($Root,$Id,[int]$Version,[string]$LookId){
  Invoke-LFProjectLock $Root $Id {param($dir)
   $p=Read-LFProject $Root $Id
   if($p.version -ne $Version){throw 'Project changed in another window. Refresh before choosing an avatar.'}
-  if($p.preset.avatar.id -eq $LookId -and ($LookId -ne '3425dc336b42484f86f2cd3ff404a14c' -or $p.preset.avatar.crop.x -eq 640 -or (Test-LFAvatarChoiceLocked $dir))){return $p}
+  if($p.preset.avatar.id -eq $LookId -and $p.avatar_choice){return $p}
   if(Test-LFAvatarChoiceLocked $dir){throw 'Avatar is locked because production has been authorized or media already exists. Choose a new lecture for a different avatar.'}
   $base=Get-LFPreset
   $p.preset.avatar.id=$look.id
   $p.preset.avatar.crop=$base.avatar.crop
-  if($look.id -eq '3425dc336b42484f86f2cd3ff404a14c'){$p.preset.avatar.crop.x=640;$p.preset.avatar.crop.y=150}
   if($p.engine_selection){$p.PSObject.Properties.Remove('engine_selection')}
   $p.preset.avatar.name=if($look.id -eq $base.avatar.id){$base.avatar.name}else{$look.name}
   $choice=[pscustomobject]@{id=$look.id;name=$p.preset.avatar.name;status='completed';orientation='landscape';engines=@('avatar_iii','avatar_iv')}

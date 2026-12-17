@@ -15,7 +15,6 @@ function ConvertTo-LFCanonicalJson($Value){
 # Engine policy is derived only from authoritative slide metadata, never media paths.
 function Get-LFEngineOptions($Project){
  $ids=@('avatar_iv','avatar_iii')
- if($Project.preset.avatar.id -eq '3425dc336b42484f86f2cd3ff404a14c' -and $Project.preset.avatar.crop.x -eq 640 -and $Project.preset.avatar.crop.y -eq 150){$ids+=@('avatar_v','heygen-avatar-6-turbo','heygen-avatar-6')}
  $ids
 }
 function Get-LFAvatarEngineLabel($Engine){@{avatar_iv='Avatar IV';avatar_iii='Avatar III';avatar_v='Avatar V';'heygen-avatar-6-turbo'='Avatar VI Turbo';'heygen-avatar-6'='Avatar VI Pro'}[[string]$Engine.type]}
@@ -52,12 +51,12 @@ function Get-LFAvatarPreset($Project){
 }
 function Assert-LFSupportedAvatarPreset($Preset,$Project){
  $base=Get-LFAvatarPreset ([pscustomobject]@{preset=Get-LFPreset})
+ if($Project.faculty_profile -and (!$Project.avatar_choice -or $Preset.avatar.id -eq '00000000000000000000000000000000')){throw 'Choose a verified HeyGen avatar from your own account before generation.'}
  if((ConvertTo-LFCanonicalJson $base) -eq (ConvertTo-LFCanonicalJson $Preset)){return}
  $choice=$Project.avatar_choice
  if(-not $choice -or [string]$choice.id -notmatch '^[a-fA-F0-9]{32}$' -or $choice.id -ne $Preset.avatar.id -or $choice.name -cne $Preset.avatar.name -or $choice.status -ne 'completed' -or $choice.orientation -ne 'landscape' -or 'avatar_iii' -notin $choice.engines -or 'avatar_iv' -notin $choice.engines){throw 'Unsupported avatar preset. Select a verified HeyGen look.'}
  # Only identity is variable. All proven crop, encoding and narration settings are pinned.
  $base.avatar.id=$choice.id;$base.avatar.name=$choice.name
- if($choice.id -eq '3425dc336b42484f86f2cd3ff404a14c' -and $Preset.avatar.crop.x -eq 640 -and $Preset.avatar.crop.y -eq 150){$base.avatar.crop.x=640;$base.avatar.crop.y=150}
  if((ConvertTo-LFCanonicalJson $base) -ne (ConvertTo-LFCanonicalJson $Preset)){throw 'Unsupported avatar production settings.'}
 }
 function Resolve-LFReusableAsset([string]$Dir,[string]$Relative){
@@ -104,8 +103,9 @@ function Get-LFSelectionInputs([string]$Root,[string]$Id,[string]$Dir,[switch]$F
   [ordered]@{engine=$engine;cost_estimate=if($asset){Get-LFAvatarCost $s.number $engine $asset.duration_seconds ([bool]$reuse) $engine}else{$null};slide_id=$Id+'/'+$s.number;number=$s.number;title=$s.title;selected_take=$take;status=$status;narration=$asset;script_revision=if($r){$r.script_revision}else{$null};script_sha256=Get-LFTextHash $s.script;narration_revision=if($r){$r.id}else{$null};preparation=$preparation;placement_override=$s.placement_override;reusable_avatar=$reuse;new_jobs=if($asset -and -not $reuse){1}else{0}}
  })
  if(@($p.slides.number|Group-Object|Where-Object Count -gt 1).Count){throw 'Duplicate authoritative slide numbers.'}
- $valid=$rows.Count -gt 0 -and @($rows|Where-Object {$_.status -ne 'narration selected'}).Count -eq 0
- $input=[ordered]@{project_id=$Id;project_revision=$p.version;intent_revision=if($n.PSObject.Properties.Name -contains 'intent_revision'){$n.intent_revision}else{0};source_sha256=$p.source.sha256;enabled_slide_set=@($rows.number);excluded_slides=@($p.slides|Where-Object {-not $_.enabled}|ForEach-Object number);avatar_preset=$preset;avatar_preset_sha256=$presetHash;default_placement=$p.preset.placement;recording_policy=$p.preset.recording;registry_sha256=$registryHash;slides=$rows;can_authorize=$valid;expected_new_provider_jobs=@($rows|Where-Object {$_.new_jobs -eq 1}).Count;reusable_avatars=@($rows|Where-Object reusable_avatar).Count}
+ $avatarMissing=[bool]($p.faculty_profile -and (!$p.avatar_choice -or $p.preset.avatar.id -eq '00000000000000000000000000000000'))
+ $valid=$rows.Count -gt 0 -and @($rows|Where-Object {$_.status -ne 'narration selected'}).Count -eq 0 -and -not $avatarMissing
+ $input=[ordered]@{project_id=$Id;project_revision=$p.version;intent_revision=if($n.PSObject.Properties.Name -contains 'intent_revision'){$n.intent_revision}else{0};source_sha256=$p.source.sha256;enabled_slide_set=@($rows.number);excluded_slides=@($p.slides|Where-Object {-not $_.enabled}|ForEach-Object number);avatar_preset=$preset;avatar_preset_sha256=$presetHash;default_placement=$p.preset.placement;recording_policy=$p.preset.recording;registry_sha256=$registryHash;slides=$rows;avatar_missing=$avatarMissing;can_authorize=$valid;expected_new_provider_jobs=@($rows|Where-Object {$_.new_jobs -eq 1}).Count;reusable_avatars=@($rows|Where-Object reusable_avatar).Count}
  @{snapshot=$input;binding_sha256=Get-LFTextHash (ConvertTo-LFCanonicalJson $input)}
 }
 function Write-LFImmutableJson([string]$Path,$Value){

@@ -1,5 +1,6 @@
-param([string]$RuntimeRoot=(Join-Path $env:LOCALAPPDATA 'LectureForge'),[ValidateRange(1024,65535)][int]$Port=8770,[switch]$NoBrowser,[switch]$OfflineQA)
+param([string]$RuntimeRoot=(Join-Path $env:LOCALAPPDATA 'LectureForge'),[ValidateRange(1024,65535)][int]$Port=8770,[switch]$NoBrowser,[switch]$OfflineQA,[switch]$FacultyProfile,[switch]$FacultyPractice)
 $ErrorActionPreference='Stop'
+if(!$FacultyProfile -and $PSScriptRoot -like (Join-Path $env:LOCALAPPDATA 'Programs\LectureForgeFaculty*')){throw 'Open LectureForge Faculty instead of starting Studio directly.'}
 . (Join-Path $PSScriptRoot 'studio/RuntimeVersion.ps1')
 $backendRevision=Get-LFStudioRevision
 Import-Module (Join-Path $PSScriptRoot 'studio/Production.psm1') -Force
@@ -10,15 +11,24 @@ if($OfflineQA){
  $RuntimeRoot=$qaRoot;$Port=8871;Remove-Item Env:ELEVENLABS_API_KEY,Env:HEYGEN_API_KEY -ErrorAction SilentlyContinue
 }
 $root=Get-LFRoot $RuntimeRoot
+if($FacultyProfile){
+ if($OfflineQA -or $Port -lt 8800 -or $Port -gt 8860){throw 'Invalid faculty profile launch.'}
+ $profileRoot=Split-Path (Split-Path (Split-Path $root))
+ if((Split-Path $profileRoot) -ne $env:LOCALAPPDATA -or (Split-Path $profileRoot -Leaf) -notmatch '^LectureForgeFaculty(?:-Test-[a-zA-Z0-9-]{1,20})?$' -or (Split-Path $root -Leaf) -ne 'Studio' -or (Split-Path (Split-Path $root) -Leaf) -notmatch '^[a-f0-9]{12}$' -or !(Test-Path (Join-Path $root 'faculty-profile.json'))){throw 'Use the dedicated faculty launcher.'}
+ $faculty=Read-LFSharedJson (Join-Path $root 'faculty-profile.json');if($faculty.id -ne $env:LF_FACULTY_PROFILE_ID -or [bool]$faculty.practice -ne [bool]$FacultyPractice){throw 'Faculty launch identity mismatch.'}
+ if($FacultyPractice -and (Split-Path $profileRoot -Leaf) -notmatch '^LectureForgeFaculty-Test-'){throw 'Practice requires a test store.'}
+ if(!$FacultyPractice -and (Split-Path $profileRoot -Leaf) -match '^LectureForgeFaculty-Test-'){throw 'Test stores cannot generate.'}
+ if($FacultyPractice){Remove-Item Env:ELEVENLABS_API_KEY,Env:HEYGEN_API_KEY -ErrorAction SilentlyContinue;Write-LFJson (Join-Path $root 'offline-qa.json') @{offline=$true};Write-LFJson (Join-Path $root 'avatar-policy.json') @{provider_calls_enabled=$false;max_concurrent_videos=1}}
+}elseif($FacultyPractice -or (Test-Path (Join-Path $root 'faculty-profile.json'))){throw 'Use the faculty profile launcher.'}
 $qaMarker=Join-Path $root 'offline-qa.json'
-if(-not $OfflineQA -and (([IO.Path]::GetFullPath($root) -eq [IO.Path]::GetFullPath($qaRoot)) -or (Test-Path $qaMarker))){throw 'Use -OfflineQA for this dedicated QA runtime.'}
+if(-not $OfflineQA -and -not $FacultyPractice -and (([IO.Path]::GetFullPath($root) -eq [IO.Path]::GetFullPath($qaRoot)) -or (Test-Path $qaMarker))){throw 'Use -OfflineQA for this dedicated QA runtime.'}
 # Loopback control traffic must not use a machine-configured outbound proxy.
 [Net.WebRequest]::DefaultWebProxy=$null
 function Check($Condition,[string]$Label){if(-not $Condition){throw "$Label unavailable. Correct the prerequisite and run Start-LectureForge.ps1 again."};Write-Host ([char]0x2713+' '+$Label) -ForegroundColor Green}
 try{
- if($OfflineQA){Write-Host 'Offline QA: provider generation and assembly disabled';[void][IO.Directory]::CreateDirectory($root);Write-LFJson $qaMarker @{offline=$true};Write-LFJson (Join-Path $root 'avatar-policy.json') @{provider_calls_enabled=$false;max_concurrent_videos=1}}else{
+ if($FacultyPractice){Write-Host 'Faculty practice: provider generation and assembly disabled'}elseif($OfflineQA){Write-Host 'Offline QA: provider generation and assembly disabled';[void][IO.Directory]::CreateDirectory($root);Write-LFJson $qaMarker @{offline=$true};Write-LFJson (Join-Path $root 'avatar-policy.json') @{provider_calls_enabled=$false;max_concurrent_videos=1}}else{
  Check (-not [string]::IsNullOrWhiteSpace($env:ELEVENLABS_API_KEY)) 'ElevenLabs API key found'
- Check (-not [string]::IsNullOrWhiteSpace($env:HEYGEN_API_KEY)) 'HeyGen API key found'}
+ if(-not $FacultyProfile -or $faculty.mode -eq 'avatar'){Check (-not [string]::IsNullOrWhiteSpace($env:HEYGEN_API_KEY)) 'HeyGen API key found'}else{Write-Host 'HeyGen optional for voice-only'}}
  Check ($null -ne [Type]::GetTypeFromProgID('PowerPoint.Application')) 'PowerPoint found'
  Check ($null -ne (Get-Command ffmpeg -ErrorAction SilentlyContinue) -and $null -ne (Get-Command ffprobe -ErrorAction SilentlyContinue)) 'FFmpeg found'
  [void][IO.Directory]::CreateDirectory((Join-Path $root 'Projects'))

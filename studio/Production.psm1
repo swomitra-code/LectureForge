@@ -81,11 +81,14 @@ function Read-LFProjectUnlocked([string]$Root,[string]$Id){
 }
 function Get-LFPreset([string]$Id='renewable-energy'){
  if($Id -ne 'renewable-energy'){throw 'Unknown production preset.'}
- Get-Content -Encoding UTF8 -Raw (Join-Path $PSScriptRoot 'presets/renewable-energy.json') | ConvertFrom-Json
+ $p=Get-Content -Encoding UTF8 -Raw (Join-Path $PSScriptRoot 'presets/renewable-energy.json') | ConvertFrom-Json
+ if($env:LF_FACULTY_PROFILE_ID){$p.narration=Get-LFNarrationDefaults}
+ $p
 }
 function New-LFProject([string]$Root,[string]$Name,[string]$OriginalName,[byte[]]$Bytes,[string]$Preset='renewable-energy',[string]$ExternalPath='',[string]$OutputMode='avatar'){
  if([string]::IsNullOrWhiteSpace($Name) -or $Name.Length -gt 120){throw 'Enter a project name (1â€“120 characters).'}
  if(-not $OutputMode){$OutputMode='avatar'};if($OutputMode -notin 'voice','avatar'){throw 'Choose voice-only or avatar + narration.'}
+ if($env:LF_FACULTY_PROFILE_ID -and $OutputMode -eq 'avatar' -and -not $env:HEYGEN_API_KEY -and -not (Test-Path (Join-Path $Root 'offline-qa.json'))){throw 'HeyGen is not connected for this profile. Choose voice-only or configure your own key.'}
  $settings=Get-LFPreset $Preset
  if($ExternalPath){
   $ExternalPath=[IO.Path]::GetFullPath($ExternalPath)
@@ -114,6 +117,7 @@ function New-LFProject([string]$Root,[string]$Name,[string]$OriginalName,[byte[]
   }
  }finally{$zip.Dispose()}
  $p=@{schema='lectureforge-studio-1';id=$id;name=$Name;version=1;created_utc=[DateTime]::UtcNow.ToString('o');source=@{path='source.pptx';original_name=[IO.Path]::GetFileName($OriginalName);sha256=$asset.sha256;slide_count=$info.slide_count;width_emu=$info.width_emu;height_emu=$info.height_emu};preset=$settings;slides=$slides;recording=$null;provider_calls=0;stage='project setup';output_mode=$OutputMode;assembly_policy='explicit final stage after all enabled avatars are ready'}
+ if($env:LF_FACULTY_PROFILE_ID){$p.faculty_profile=$env:LF_FACULTY_PROFILE_ID}
  if($ExternalPath){$p.source.external_path=$ExternalPath}
  Write-LFJson (Join-Path $dir 'project.json') $p
  Read-LFProject $Root $id
@@ -155,6 +159,7 @@ function Update-LFProject([string]$Root,[string]$Id,$Update){
 # Format preference is not a narration revision or paid production authorization.
 function Set-LFProjectOutputMode([string]$Root,[string]$Id,[string]$Mode){
  if($Mode -notin 'voice','avatar'){throw 'Choose voice-only or avatar + narration.'}
+ if($env:LF_FACULTY_PROFILE_ID -and $Mode -eq 'avatar' -and -not $env:HEYGEN_API_KEY -and -not (Test-Path (Join-Path $Root 'offline-qa.json'))){throw 'HeyGen is not connected for this profile. Choose voice-only or configure your own key.'}
  Invoke-LFProjectLock $Root $Id {param($dir)
   $p=Read-LFProjectUnlocked $Root $Id
   $p|Add-Member -NotePropertyName output_mode -NotePropertyValue $Mode -Force

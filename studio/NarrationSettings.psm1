@@ -1,5 +1,7 @@
 function Get-LFNarrationDefaults {
- Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'presets/renewable-energy.json') | ConvertFrom-Json | ForEach-Object narration
+ $defaults=Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'presets/renewable-energy.json') | ConvertFrom-Json | ForEach-Object narration
+ if($env:LF_FACULTY_PROFILE_ID -and $env:LF_FACULTY_VOICE_ID -match '^[A-Za-z0-9_-]{1,128}$'){$defaults.voice_id=$env:LF_FACULTY_VOICE_ID}
+ $defaults
 }
 function Resolve-LFNarrationSettings($Settings) {
  # One schema and validator for project persistence, previews, and provider calls.

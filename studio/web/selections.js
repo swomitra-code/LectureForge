@@ -32,7 +32,7 @@ function renderSelectionReview(){
  $('avatar-configuration').textContent=avatar?'Avatar: '+avatar.name+' ('+avatar.id+') | Background RGB: '+avatar.background_rgb.join(', ')+' | Crop: '+avatar.crop.width+' x '+avatar.crop.height+' at '+avatar.crop.x+', '+avatar.crop.y+' | Selected narration is the final audio.':'Avatar configuration unavailable; review the project preset.';
  $('review-production').disabled=selectionBusy;
  $('authorization-status').textContent=d.authorization_status==='authorized'?'Avatar generation authorized — waiting for production worker':d.authorization_status==='stale'?'Avatar authorization stale — review and authorize again':d.authorization_status==='consumed'?'Avatar authorization already consumed — resubmission blocked':s.can_authorize?'NARRATION SELECTED — avatar generation not authorized':'Narration selections incomplete — avatar generation not authorized';
- $('summary-warning').textContent=d.review_stale?'The saved summary is stale. Refresh the plan to review current inputs.':!s.can_authorize?'Resolve every missing, stale, or invalid selection before authorization.':'';
+ $('summary-warning').textContent=s.avatar_missing?'Choose a completed landscape avatar from your own HeyGen account. Test a single slide to check crop and placement before batching.':d.review_stale?'The saved summary is stale. Refresh the plan to review current inputs.':!s.can_authorize?'Resolve every missing, stale, or invalid selection before authorization.':'';
  const focused=typeof document.activeElement!=='undefined'&&$('selection-rows').contains?.(document.activeElement);const rowsKey=JSON.stringify([project.id,s.slides,already]);
  if(!focused&&$('selection-rows').dataset.renderKey!==rowsKey){$('selection-rows').dataset.renderKey=rowsKey;$('selection-rows').replaceChildren();
  for(const r of s.slides){
@@ -88,7 +88,7 @@ function renderAvatarPicker(data){
   const desc=document.createElement('span');desc.textContent=look.id===data.selected_id?'Selected':!look.selectable?'Not compatible with current engine policy':look.type==='digital_twin'?'Digital twin':look.type==='photo_avatar'?'Photo avatar':look.type;b.append(desc);
   b.onclick=()=>action(async()=>{
    if(avatarPickerBusy||project?.id!==avatarPickerProject)return;
-   const cropNote=look.id==='3425dc336b42484f86f2cd3ff404a14c'?'The crop is calibrated for this digital twin. All five engines passed technical tests.':look.id==='f04bc24f9fd7480885c266c4f1d71f98'?'The original SKM-BLUE-7 crop is calibrated.':'This look uses the original crop; check a first-slide render before batching.'; if(!confirm('Use '+look.name+' for this lecture? Existing narration is preserved. '+cropNote))return;
+   const cropNote='This look uses a provisional center crop. Produce and visually review a single-slide pilot before authorizing a full lecture batch.'; if(!confirm('Use '+look.name+' for this lecture? Existing narration is preserved. '+cropNote))return;
    avatarPickerBusy=true;
    try{await save();const id=project.id,p=await request('/api/avatar-choice?id='+id,{version:project.version,look_id:look.id});if(project?.id!==id)return;renderProject(p);await loadAvatarPicker();if($('engine-picker').open)await loadEngineSettings();message('Avatar selected. Review the production summary before authorizing generation.');}
    finally{avatarPickerBusy=false;}
