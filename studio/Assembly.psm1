@@ -23,6 +23,26 @@ function Set-LFAssemblyPlacement($Root,$Id,[int]$Slide,$Placement,[int]$Expected
   $v.version++;Write-LFJson (Join-Path $dir 'placement.json') $v
  }
 }
+# Apply one validated placement atomically to the enabled slide set. Excluded slides
+# and, by default, custom overrides on other slides are retained.
+function Set-LFAssemblyPlacementAll($Root,$Id,[int]$Slide,$Placement,[int]$Expected,[bool]$Preserve=$true){
+ Invoke-LFNarrationLock $Root $Id {param($dir)
+  $p=Read-LFProject $Root $Id;$v=Read-LFPlacement $dir
+  if($v.version -ne $Expected){throw 'Placement changed in another window. Reload.'}
+  $enabled=@($p.slides|Where-Object enabled)
+  if($Slide -notin $enabled.number){throw 'Select an included slide.'}
+  if($null -eq $Placement){throw 'Choose a valid placement.'}
+  Assert-LFPlacement $Placement $p
+  $targets=@(foreach($s in $enabled){
+   $existing=@($v.overrides|Where-Object slide -eq $s.number).Count -gt 0 -or $null -ne $s.placement_override
+   if($s.number -eq $Slide -or -not $Preserve -or -not $existing){[int]$s.number}
+  })
+  $v.overrides=@($v.overrides|Where-Object {$_.slide -notin $targets})
+  foreach($number in $targets){$v.overrides+=@{slide=$number;placement=$Placement}}
+  $v.version++;Write-LFJson (Join-Path $dir 'placement.json') $v
+  @{saved=$true;applied=$targets.Count;preserved=$enabled.Count-$targets.Count;version=$v.version}
+ }
+}
 function Get-LFVoiceAssemblyInputs($Root,$Id,$Dir){
  $p=Read-LFProject $Root $Id;$state=Read-LFNarrationFile $Dir
  $errors=@();$rows=@()

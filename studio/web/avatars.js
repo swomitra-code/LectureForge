@@ -26,7 +26,7 @@ async function loadAvatarStatus(){
   if(retryable.length>1)$('avatar-jobs').append(avatarSubmissionRetryButton(id,d.authorization,retryable,'Retry Eligible Submissions'));
   for(const j of d.jobs){
    const row=document.createElement('article'),title=document.createElement('h3');title.textContent=`Slide ${j.slide} — ${j.stage}${j.stage==='Avatar Ready'&&j.validation?.prepared_pause_seconds?` — ${j.validation.prepared_pause_seconds.toFixed(3)} s pause verified`:''}`;row.append(title);
-   row.dataset.job=j.id;row.dataset.state=j.stage==='Exception'?'exception':j.stage==='Avatar Ready'?'ready':'active';
+   row.dataset.job=j.id;row.dataset.state=j.stage==='Exception'?'exception':j.stage==='Avatar Ready'?'ready':'active';if(typeof studioDecorateJob==='function')studioDecorateJob(row,j);
    const engine=document.createElement('p');engine.className='avatar-engine';
    engine.textContent=`Recorded job engine: ${(j.recorded_engine?avatarEngineLabel(j.recorded_engine):'Unknown (legacy)')} | Intended ${j.stage==='Exception'?'replacement':'selection'} engine: ${avatarEngineLabel({type:project?.engine_selection?.overrides?.find(o=>Number(o.number)===Number(j.slide))?.engine||(Number(j.slide)===1?project?.engine_selection?.intro||'avatar_iv':project?.engine_selection?.body||'avatar_iii')})}`;
    const cost=document.createElement('p');cost.className='avatar-cost';cost.textContent=avatarExpectedCost({cost_estimate:j.cost_estimate,reusable_avatar:j.row.reusable_avatar});
@@ -68,11 +68,11 @@ async function loadAvatarStatus(){
     if(!j.can_resume_authorization&&j.exception_kind==='stale authorization'&&!j.submission_intent&&!j.video_id&&!j.raw_path&&!j.output_path&&!j.existing_submission_id)actions.push(['reauthorize','Reauthorize Current Selection']);
     for(const [kind,text] of actions){const b=document.createElement('button');b.className='secondary';b.textContent=text;b.onclick=()=>action(async()=>{if(kind==='replacement'||kind==='reauthorize'){$('replacement-purpose').textContent='This authorizes one paid generation for the selection shown. Authorization does not submit a HeyGen job. Choose Generate Authorized Selection afterward to start.';replacementSummary=await request('/api/avatar-'+kind+'?id='+id+'&job='+j.id);replacementSummary.project_id=id;replacementSummary.endpoint=kind;$('confirm-replacement').disabled=avatarEngineLabel(replacementSummary.engine)==='Unknown'||!avatarCostKnown(replacementSummary.cost_estimate);$('confirm-replacement').textContent=kind==='replacement'?'Authorize Replacement Generation':'Reauthorize Current Selection';const preset=replacementSummary.avatar_preset?.avatar;$('replacement-summary').textContent=`Slide ${replacementSummary.slide} — ${replacementSummary.title} · Take ${replacementSummary.selected_take} · Avatar ${preset?.name||preset?.id} | Recorded job engine: ${(j.recorded_engine?avatarEngineLabel(j.recorded_engine):'Unknown (legacy)')} | Replacement engine: ${avatarCostLabel(replacementSummary)} · ${replacementSummary.expected_new_provider_jobs} NEW HeyGen job · ${replacementSummary.reusable_avatars} reused · PAID generation authorization only - use Generate Authorized Selection afterward`;$('replacement-confirmation').hidden=false;$('replacement-confirmation').scrollIntoView({block:'start'});return;}const body={job:j.id,action:kind};await request('/api/avatar-retry?id='+project.id,body);await loadAvatarStatus();});row.append(b);}
    }
-   $('avatar-jobs').append(row);
+   if(typeof studioFinalizeJob==='function')studioFinalizeJob(row,j);$('avatar-jobs').append(row);
   }
  }catch(e){message(e.message,true);}finally{avatarBusy=false;}
 }
-$('pause-avatars').onclick=()=>action(async()=>{if(!avatarState)return;await request('/api/avatar-pause?id='+project.id,{paused:!avatarState.paused});await loadAvatarStatus();});
+$('pause-avatars').onclick=()=>action(async()=>{if(!avatarState||offlineQA)return;const id=project.id,paused=!avatarState.paused;await request('/api/avatar-pause?id='+id,{paused});await loadAvatarStatus();if(project?.id===id)message(paused?'Queue paused. Already submitted jobs continue.':'Queue resumed.');});
 $('confirm-replacement').onclick=()=>action(async()=>{
  if(!replacementSummary||resolutionBusy)return;
  const summary=replacementSummary;if(summary.project_id!==project.id){replacementSummary=null;$('replacement-confirmation').hidden=true;return;}

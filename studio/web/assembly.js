@@ -13,7 +13,7 @@ function placementStatus(text=''){
  $('placement-save').hidden=!pending;$('placement-discard').hidden=!pending;
  $('placement-save').disabled=placementSaving;$('placement-discard').disabled=placementSaving;
  $('placement-reset').disabled=placementSaving||!placementDraft?.slide;
- $('placement-slide').disabled=placementSaving||!!placementGesture;
+ $('placement-slide').disabled=placementSaving||!!placementGesture;if(typeof studioPlacementControls==='function')studioPlacementControls();
  for(const k of placementKeys)$('placement-'+k).disabled=placementSaving;
 }
 function placementForm(force=false){
@@ -22,7 +22,7 @@ function placementForm(force=false){
  if(!force&&same&&(placementDraft.dirty||placementGesture||placementSaving))return;
  placementDraft={id:project.id,slide:n,version:assemblyReady.placement.version,dirty:false};
  if(!n){placementStatus('No enabled slides.');return;}
- const p=assemblyReady.placement.overrides.find(x=>x.slide===n)?.placement||assemblyReady.default_placement;
+ const p=assemblyReady.placement.overrides.find(x=>x.slide===n)?.placement||project.slides.find(s=>s.number===n)?.placement_override||assemblyReady.default_placement;
  $('placement-width').max=Math.min(30,30/placementFactor()).toFixed(4);
  placementFields(placementKeys.map(k=>p[k]*100));placementStatus();
 }
@@ -65,26 +65,28 @@ $('placement-discard').onclick=()=>action(async()=>{if(placementSaving)return;aw
 
 async function checkAssembly(refreshPlacement=true){
  if(!project||stopped)return;
- const id=project.id,mode=assemblyMode();setAssemblyModeUI();const d=await request('/api/assembly-ready?id='+id+(mode==='voice'?'&mode=voice':''));
- if(project?.id!==id||assemblyMode()!==mode)return;
+ const id=project.id,version=project.version,mode=assemblyMode();setAssemblyModeUI();const d=await request('/api/assembly-ready?id='+id+(mode==='voice'?'&mode=voice':''));
+ if(project?.id!==id||project.version!==version||assemblyMode()!==mode)return;
  assemblyReady={...d,mode};assemblyProject=id;
- $('assembly-gate').textContent=d.ready&&mode==='voice'?`${d.snapshot.slides.length} slides have verified selected audio. Ready for voice-only assembly.`:d.ready?`${d.snapshot.slides.length} slides ready for assembly ? `+d.snapshot.slides.map(s=>`Slide ${s.slide}: ${s.engine_label} (verified reuse)`).join('; '):d.errors.join('\n');
+ $('assembly-gate').textContent=d.ready&&mode==='voice'?`${d.snapshot.slides.length} slides have verified selected audio. Ready for voice-only assembly.`:d.ready?`${d.snapshot.slides.length} slides ready for assembly.`:d.errors.join('\n');
  const active=assemblyState?.current&&!['Complete','Exception'].includes(assemblyState.current.stage);
  $('create-recording').disabled=offlineQA||dirty||active||!d.ready||!!(mode==='avatar'&&placementDraft?.id===id&&placementDraft.dirty);
  if(refreshPlacement&&mode==='avatar'){
   const selected=$('placement-slide').value;
   $('placement-slide').replaceChildren();
-  for(const s of project.slides.filter(s=>s.enabled)){const o=document.createElement('option');o.value=s.number;o.textContent='Slide '+s.number;$('placement-slide').append(o);}
+  for(const s of project.slides.filter(s=>s.enabled)){const o=document.createElement('option');o.value=s.number;o.textContent='Slide '+s.number+' - '+s.title;$('placement-slide').append(o);}
   if([...$('placement-slide').options].some(o=>o.value===selected))$('placement-slide').value=selected;
   placementForm();
  }
+ if(typeof studioAssemblyPresentation==='function')studioAssemblyPresentation();
 }
 async function loadAssembly(){
  if(!project||stopped||assemblyBusy)return;
  assemblyBusy=true;const id=project.id;
  try{
   const changedProject=assemblyProject!==id;
-  if(changedProject){assemblyReady=null;assemblyState=null;assemblyProject=id;$('assembly-mode').value=assemblyMode();await checkAssembly();}
+  if(changedProject){assemblyReady=null;assemblyState=null;assemblyProject=id;$('assembly-mode').value=assemblyMode();}
+  if(!assemblyReady)await checkAssembly();
   const d=await request('/api/assembly-status?id='+id);
   if(project?.id!==id)return;
   assemblyState=d;const c=d.current,active=c&&!['Complete','Exception'].includes(c.stage);
@@ -95,7 +97,7 @@ async function loadAssembly(){
   $('retry-assembly').hidden=c?.stage!=='Exception'||(c.mode||'avatar')!==assemblyMode();$('retry-assembly').disabled=offlineQA;
   $('recording-path').textContent=d.last_success?.output||'';$('recording-kind').textContent=d.last_success?(d.last_success.mode==='voice'?'Last completed: voice-only':'Last completed: avatar + narration'):'';
   $('open-recording').hidden=$('open-output').hidden=!d.last_success;
-  if(changedProject)$('output-folder').value=c?.folder||'';
+  if(changedProject)$('output-folder').value=c?.folder||'';if(typeof studioAssemblyPresentation==='function')studioAssemblyPresentation();
  }catch(e){message(e.message,true);}finally{assemblyBusy=false;}
 }
 async function createRecording(){
@@ -135,5 +137,5 @@ async function savePlacement(reset){
 }
 $('placement-save').onclick=()=>action(()=>savePlacement(false));$('placement-reset').onclick=()=>action(()=>savePlacement(true));
 $('open-recording').onclick=()=>action(()=>request('/api/recording-open?id='+project.id,{kind:'deck'}));$('open-output').onclick=()=>action(()=>request('/api/recording-open?id='+project.id,{kind:'folder'}));
-$('choose-output').onclick=()=>action(async()=>{const id=project.id;await request('/api/output-choose?id='+id,{});clearInterval(choiceTimer);let count=0;choiceTimer=setInterval(async()=>{try{const d=await request('/api/output-choice?id='+id);if(++count>120||['selected','cancelled'].includes(d.state)){clearInterval(choiceTimer);if(project?.id===id&&d.state==='selected')$('output-folder').value=d.path;}}catch{clearInterval(choiceTimer);}},1000);});
+$('choose-output').onclick=()=>action(async()=>{const id=project.id;await request('/api/output-choose?id='+id,{});message('Choose an output folder in the Windows folder picker.');clearInterval(choiceTimer);let count=0;choiceTimer=setInterval(async()=>{try{const d=await request('/api/output-choice?id='+id);if(++count>120||['selected','cancelled','error'].includes(d.state)){clearInterval(choiceTimer);if(project?.id===id){if(d.state==='selected'){$('output-folder').value=d.path;message('Output folder selected.');}else message(d.state==='cancelled'?'Folder selection cancelled.':'Folder selection did not complete.',d.state==='error');}}}catch(e){clearInterval(choiceTimer);if(project?.id===id)message(e.message,true);}},1000);});
 setInterval(loadAssembly,2000);

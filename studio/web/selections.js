@@ -32,20 +32,21 @@ function renderSelectionReview(){
  $('avatar-configuration').textContent=avatar?'Avatar: '+avatar.name+' ('+avatar.id+') | Background RGB: '+avatar.background_rgb.join(', ')+' | Crop: '+avatar.crop.width+' x '+avatar.crop.height+' at '+avatar.crop.x+', '+avatar.crop.y+' | Selected narration is the final audio.':'Avatar configuration unavailable; review the project preset.';
  $('review-production').disabled=selectionBusy;
  $('authorization-status').textContent=d.authorization_status==='authorized'?'Avatar generation authorized — waiting for production worker':d.authorization_status==='stale'?'Avatar authorization stale — review and authorize again':d.authorization_status==='consumed'?'Avatar authorization already consumed — resubmission blocked':s.can_authorize?'NARRATION SELECTED — avatar generation not authorized':'Narration selections incomplete — avatar generation not authorized';
- $('summary-warning').textContent=d.review_stale?'The saved summary is stale. Click REVIEW SELECTIONS to review current inputs.':!s.can_authorize?'Resolve every missing, stale, or invalid selection before authorization.':'';
- $('selection-rows').replaceChildren();
+ $('summary-warning').textContent=d.review_stale?'The saved summary is stale. Refresh the plan to review current inputs.':!s.can_authorize?'Resolve every missing, stale, or invalid selection before authorization.':'';
+ const focused=typeof document.activeElement!=='undefined'&&$('selection-rows').contains?.(document.activeElement);const rowsKey=JSON.stringify([project.id,s.slides]);
+ if(!focused&&$('selection-rows').dataset.renderKey!==rowsKey){$('selection-rows').dataset.renderKey=rowsKey;$('selection-rows').replaceChildren();
  for(const r of s.slides){
   const tr=document.createElement('tr');
   const cells=[`Slide ${r.number} — ${r.title}`,r.selected_take?`Take ${r.selected_take}`:'Missing',r.narration?`${r.narration.duration_seconds.toFixed(3)} s`:'—',r.preparation?.post_speech_silence_seconds?`${r.preparation.post_speech_silence_seconds.toFixed(3)} s prepared pause`:'None',r.status+' | '+avatarCostLabel(r),r.reusable_avatar?'Reusable approved asset · 0 new jobs':r.narration?'1 new job':'Blocked'];
   for(const text of cells){const td=document.createElement('td');td.textContent=text;tr.append(td);}
-  const td=document.createElement('td'),change=document.createElement('button');change.className='secondary';change.textContent='CHANGE';change.setAttribute('aria-label',`Change Slide ${r.number} narration`);change.onclick=()=>action(async()=>{
+  const td=document.createElement('td'),change=document.createElement('button');change.className='secondary';change.textContent='Change take';change.setAttribute('aria-label',`Change Slide ${r.number} narration`);change.onclick=()=>action(async()=>{
    await save();await request('/api/selection-change?id='+project.id,{slide:r.number});await loadNarration();reviewNumber=r.number;$('selection-summary').hidden=false;$('review-panel').hidden=false;renderReview();if(typeof studioNavigate==='function')studioNavigate('narration');$('review-panel').scrollIntoView({block:'start'});
   });td.append(change);tr.append(td);$('selection-rows').append(tr);
- }
+ }}
  $('selection-cost').textContent=`${s.slides.length} enabled slides · ${s.expected_new_provider_jobs} NEW HeyGen jobs expected · ${s.reusable_avatars} reusable approved avatars`;
  $('selection-excluded').textContent='Excluded slides: '+(s.excluded_slides.join(', ')||'none');
  const already=d.authorization_status==='authorized'||d.authorization_status==='consumed';
- $('authorize-preview').disabled=selectionBusy||!s.can_authorize||d.review_stale||already;
+ $('authorize-preview').disabled=offlineQA||selectionBusy||!s.can_authorize||d.review_stale||already;
  $('authorization-confirmation').hidden=d.saved?.phase!=='confirmation';
  const reviewed=d.review?.snapshot;
  if(reviewed){
@@ -53,12 +54,12 @@ function renderSelectionReview(){
   $('confirmation-mapping').replaceChildren();for(const r of reviewed.slides){const li=document.createElement('li');li.textContent=`Slide ${r.number} → Take ${r.selected_take} | ${avatarCostLabel(r)}${r.preparation?.post_speech_silence_seconds?` · ${r.preparation.post_speech_silence_seconds.toFixed(3)} s prepared pause`:''}`;$('confirmation-mapping').append(li);}
   $('confirmation-excluded').textContent='Excluded slides: '+(reviewed.excluded_slides.join(', ')||'none');
  }
- $('confirm-avatars').disabled=selectionBusy||d.review_stale||!s.can_authorize||already||!reviewed;
+ $('confirm-avatars').disabled=offlineQA||selectionBusy||d.review_stale||!s.can_authorize||already||!reviewed;if(typeof studioAvatarPresentation==='function')studioAvatarPresentation(d);
 }
 async function reviewSelections(){
  await save();if(typeof studioOutputMode==='function'&&studioOutputMode()==='voice'){studioNavigate('assemble');return;}await loadSelectionReview();
  await request('/api/selection-review?id='+project.id,{expected:selectionReview.current.binding_sha256,phase:'review'});
- await loadSelectionReview();$('review-panel').hidden=true;$('selection-summary').hidden=false;if(typeof studioNavigate==='function')studioNavigate('avatars');$('selection-summary').scrollIntoView({block:'start'});
+ await loadSelectionReview();$('review-panel').hidden=true;$('selection-summary').hidden=false;if(typeof studioNavigate==='function')studioNavigate('avatars');else $('selection-summary').scrollIntoView({block:'start'});
 }
 for(const id of ['review-selections','review-production'])$(id).onclick=()=>typeof runButton==='function'?runButton($(id),'Checking selections...',reviewSelections):action(reviewSelections);
 $('authorize-preview').onclick=()=>action(async()=>{
@@ -98,6 +99,7 @@ function renderAvatarPicker(data){
 }
 async function loadAvatarPicker(){
  if(!project)return;
+ if(offlineQA){$('avatar-look-status').textContent='Avatar provider access is disabled in QA. Existing saved avatar settings are unchanged.';return;}
  const id=project.id;avatarPickerProject=id;
  $('avatar-look-status').textContent='Loading private HeyGen looks...';
  try{const d=await request('/api/avatar-looks?id='+id,{});if(project?.id!==id)return;renderAvatarPicker(d);}

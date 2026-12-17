@@ -102,8 +102,7 @@ try{
     Reply $stream 200 (Request-LFAssembly $root $query['id'] $data.expected $data.folder $data.mode)
    }elseif($method -eq 'POST' -and $path -eq '/api/assembly-placement'){
     $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
-    Set-LFAssemblyPlacement $root $query['id'] $data.slide $data.placement $data.version
-    Reply $stream 200 @{saved=$true}
+    if($data.apply_all -eq $true){Reply $stream 200 (Set-LFAssemblyPlacementAll $root $query['id'] $data.slide $data.placement $data.version ($data.preserve_custom -ne $false))}else{Set-LFAssemblyPlacement $root $query['id'] $data.slide $data.placement $data.version;Reply $stream 200 @{saved=$true}}
    }elseif($method -eq 'POST' -and $path -eq '/api/recording-open'){
     $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
     Reply $stream 200 (Open-LFRecording $root $query['id'] $data.kind)

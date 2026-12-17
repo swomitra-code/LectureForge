@@ -164,6 +164,6 @@ function Set-LFProjectOutputMode([string]$Root,[string]$Id,[string]$Mode){
 }
 function Get-LFProjects([string]$Root){
  $dir=Join-Path (Get-LFRoot $Root) 'Projects'
- if(Test-Path $dir){foreach($f in Get-ChildItem -LiteralPath $dir -Directory){if($f.Name -match '^[a-f0-9]{12}$' -and (Test-Path (Join-Path $f.FullName 'project.json'))){$p=Get-Content -Encoding UTF8 -Raw (Join-Path $f.FullName 'project.json')|ConvertFrom-Json;[pscustomobject]@{id=$p.id;name=$p.name;slides=$p.source.slide_count;output_mode=if($p.PSObject.Properties.Name -contains 'output_mode'){$p.output_mode}else{$null}}}}}
+ if(Test-Path $dir){foreach($f in Get-ChildItem -LiteralPath $dir -Directory){if($f.Name -match '^[a-f0-9]{12}$' -and (Test-Path (Join-Path $f.FullName 'project.json'))){$p=Get-Content -Encoding UTF8 -Raw (Join-Path $f.FullName 'project.json')|ConvertFrom-Json;[pscustomobject]@{id=$p.id;name=$p.name;slides=$p.source.slide_count;modified_utc=(Get-Item -LiteralPath (Join-Path $f.FullName 'project.json')).LastWriteTimeUtc.ToString('o');output_mode=if($p.PSObject.Properties.Name -contains 'output_mode'){$p.output_mode}else{$null}}}}}
 }
 Export-ModuleMember -Function Read-LFSharedJson,Get-LFRoot,Write-LFJson,Get-LFProjectPath,Read-LFProject,Get-LFPreset,New-LFProject,Update-LFProject,Get-LFProjects,Set-LFProjectOutputMode,ConvertFrom-LFScripts,Invoke-LFProjectLock,Restore-LFSourceTransaction
