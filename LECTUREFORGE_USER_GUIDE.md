@@ -14,10 +14,9 @@ slide in this browser. Click the slide thumbnails or filter slides by selection
 status, then choose the preferred take. Optional auto-advance moves to the next
 slide only after a selection is saved. Edit this script opens the existing editor
 for that slide; save changes before generating replacement takes. Ctrl+S invokes
-Save Changes. Technical avatar settings and placement remain expandable. Production
+Save Changes. Main engine choices open when entering Avatars; the avatar gallery, per-slide overrides and precise numeric placement stay expandable. Production
 filters isolate exceptions; the existing local retry and paid authorization rules
-are unchanged. The placement rectangle is a guide: verify the real avatar crop in
-PowerPoint. See studio/WORKSPACE_UI.md for isolated QA and preview instructions.
+are unchanged. Avatar placement is visible in Assemble (or use Adjust avatar placement from Avatars). Drag the guide or its lower-right corner; releasing saves the per-slide position or size automatically. Reset restores the project default. Use Precise position and size for numeric entry or keyboard access. The placement rectangle is a guide: verify the real avatar crop in PowerPoint. See studio/WORKSPACE_UI.md for isolated QA and preview instructions.
 
 ## Quick start
 
@@ -64,15 +63,14 @@ decks remain intact. Slides with existing media are blocked rather than risking
 ambiguous playback. Choose Avatar + narration to return to the standard workflow.
 The isolated QA preview permits readiness checks but intentionally blocks real
 generation and final assembly. Native PowerPoint voice-only assembly must pass
-the desktop fixture test before promotion. Source fingerprint and reload controls are under **Source details and maintenance** in Prepare.
+the desktop fixture test before promotion. Refresh and replacement actions are visible in Prepare; the **Files** menu in the project header holds the two folder shortcuts.
 
 ## Reload an edited source PowerPoint
 
-Use **Open Source Folder** to find the external PPTX. Edit it in PowerPoint, save
-and close it, then click **Reload Source PowerPoint** in LectureForge. Review the
-old/new SHA-256, slide counts, ordered slide identities, and dimensions. Confirm
-the reload when they are compatible. If the file moved, use **Choose Different
-Source PowerPoint**. Older projects ask for the source location on their first
+Use **Files > Open source folder** to find the external PPTX. Edit it in PowerPoint, save
+and close it, then click **Refresh PowerPoint** in LectureForge. Review the
+slide count, slide order and dimension compatibility. File fingerprints are checked internally, not shown as routine UI. Confirm
+the refresh when they are compatible. If the file moved, use **Choose another file**. Older projects ask for the source location on their first
 reload; new imports remember the location selected in the native file picker.
 
 Reload preserves narration, selected takes, avatar outputs, placements,

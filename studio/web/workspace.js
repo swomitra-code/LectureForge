@@ -62,6 +62,7 @@ function studioNavigate(stage,{scroll=true,persist=true}={}){
   $('review-panel').hidden=false;
   if(narration)renderReview();
  }
+ if(stage==='avatars')$('engine-picker').open=true;
  if(stage==='assemble')action(async()=>{await loadAssembly();await checkAssembly();});
  if(scroll)window.scrollTo({top:0,behavior:'instant'});
  studioRefresh();
@@ -113,8 +114,8 @@ function studioSlides(){
 }
 function studioPlacementPreview(){
  if(!project||studioStage!=='assemble')return;const n=Number($('placement-slide').value),preview=$('studio-placement-preview'),img=$('studio-placement-slide-image'),outline=$('studio-placement-outline');
- if(!n||!project.source.width_emu||!project.source.height_emu){preview.hidden=true;return;}preview.hidden=false;preview.style.aspectRatio=project.source.width_emu+' / '+project.source.height_emu;const src='/api/thumbnail?id='+encodeURIComponent(project.id)+'&slide='+n+'&source='+encodeURIComponent(project.source.sha256);if(img.getAttribute('src')!==src){img.hidden=false;img.src=src;img.onerror=()=>{img.hidden=true;};}
- const [left,top,width]=['left','top','width'].map(k=>Number($('placement-'+k).value));const height=width*project.source.width_emu/project.source.height_emu*560/640;const valid=[left,top,width,height].every(Number.isFinite)&&left>=0&&top>=0&&width>0&&left+width<=100&&top+height<=100;outline.hidden=!valid;if(valid){Object.assign(outline.style,{left:left+'%',top:top+'%',width:width+'%',height:height+'%'});}
+ if(!n||!project.source.width_emu||!project.source.height_emu){preview.hidden=true;return;}preview.hidden=false;preview.style.aspectRatio=project.source.width_emu+' / '+project.source.height_emu;const src='/api/thumbnail?id='+encodeURIComponent(project.id)+'&slide='+n+'&source='+encodeURIComponent(project.source.sha256);if(img.getAttribute('src')!==src){img.hidden=false;img.src=src;img.onerror=()=>{img.hidden=true;$('placement-guide').textContent='Slide preview unavailable. You can still position the avatar using the guide or precise values.';};img.onload=()=>{$('placement-guide').textContent='Placement guide, not the final presenter crop. Changes do not regenerate media.';};}
+ const [left,top,width]=['left','top','width'].map(k=>Number($('placement-'+k).value));const height=width*project.source.width_emu/project.source.height_emu*560/640;const valid=placementValid([left,top,width]);outline.hidden=!valid;if(valid){Object.assign(outline.style,{left:left+'%',top:top+'%',width:width+'%',height:height+'%'});}
 }
 function studioFilterJobs(){
  const filter=$('studio-job-filter').value;

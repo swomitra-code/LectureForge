@@ -34,10 +34,9 @@ async function createSourceLecture(){
 function showSourceComparison(c,id){
  sourceComparison={...c,projectId:id};$('source-comparison').hidden=false;
  $('source-comparison-path').textContent=c.path;
- $('source-old-sha').textContent=c.old.sha256;$('source-new-sha').textContent=c.new.sha256;
  $('source-counts').textContent=`${c.old.slide_count} before / ${c.new.slide_count} now`;
  $('source-order').textContent=c.ordered_ids_match?'Match':'Different';
- $('source-dimensions').textContent=`${c.old.width_emu} x ${c.old.height_emu} before / ${c.new.width_emu} x ${c.new.height_emu} now (${c.dimensions_match?'match':'different'})`;
+ $('source-dimensions').textContent=c.dimensions_match?'Dimensions match':'Dimensions changed';
  $('source-confirm').hidden=!c.compatible;
  $('source-confirmation').textContent=c.compatible
   ?`${c.changed?'Source PowerPoint changed.':'Source PowerPoint is unchanged; its location can be saved.'} ${c.old.slide_count} slides before, ${c.new.slide_count} slides now. Existing narration and avatar assets will be preserved. Reload source?`
@@ -52,7 +51,7 @@ async function compareSource(chooseDifferent=false){
   if(chooseDifferent||!project.source.external_path){const selected=await chooseSourceFile();if(!selected)return;path=selected.path;}
   const c=await request('/api/source-compare?id='+id,{path});
   if(project?.id!==id)return;
-  if(c.needs_selection)throw Error('Choose Different Source PowerPoint to locate the source.');
+  if(c.needs_selection)throw Error('Choose another file to locate the source.');
   if(!c.changed&&c.path===project.source.external_path){message('Source PowerPoint is already up to date.');return;}
   showSourceComparison(c,id);
  }finally{sourceButtons(false);}

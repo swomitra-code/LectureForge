@@ -1,4 +1,4 @@
-﻿// Exercise shipped UI handlers without a browser, worker, or provider transport.
+// Exercise shipped UI handlers without a browser, worker, or provider transport.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const web=path.resolve(__dirname,'../../studio/web');
 class Element {
@@ -28,7 +28,7 @@ async function request(url,body){
  if(url.startsWith('/api/assembly-placement')){placement.overrides=body.placement?[{slide:body.slide,placement:body.placement}]:[];return {};}
  throw Error('Unexpected request '+url);
 }
-const context=vm.createContext({$,document:{createElement:()=>new Element()},project:{id:'legacy',slides,source:{width_emu:1600,height_emu:900}},stopped:false,dirty:false,reviewNumber:1,request,save:async()=>{},action:fn=>fn(),message(){},renderReview(){},setInterval(){},clearInterval(){},setTimeout});
+const context=vm.createContext({$,document:{createElement:()=>new Element()},project:{id:'legacy',slides,source:{width_emu:1600,height_emu:900}},stopped:false,offlineQA:false,dirty:false,reviewNumber:1,request,save:async()=>{},action:fn=>fn(),message(){},renderReview(){},setInterval(){},clearInterval(){},setTimeout});
 function $(id){return get(id);}
 const run=code=>vm.runInContext(code,context);
 for(const file of ['selections.js','avatars.js','assembly.js'])run(fs.readFileSync(path.join(web,file),'utf8'));
@@ -77,7 +77,7 @@ for(const file of ['selections.js','avatars.js','assembly.js'])run(fs.readFileSy
  await get('confirm-replacement').onclick();assert.equal(calls.filter(c=>c.url.includes('avatar-replacement')&&c.body).length,1,'Explicit confirmation queues one replacement');
  assert.equal(get('create-recording').disabled,true,'Recording remains gated while replacement is queued');
  avatars.exceptions=0;avatars.ready=2;avatars.jobs[1].stage='Avatar Ready';await run('loadAvatarStatus()');assert.equal(get('create-recording').disabled,false);
- get('placement-slide').value='1';get('placement-left').value='80';get('placement-top').value='75';get('placement-width').value='10';
+ get('placement-slide').value='1';get('placement-slide').onchange();get('placement-left').value='80';get('placement-top').value='75';get('placement-width').value='10';
  await get('placement-save').onclick();assert.equal(placement.overrides[0].placement.left,.8);assert.equal(placement.overrides[0].placement.width,.1);
  await get('placement-reset').onclick();assert.equal(placement.overrides.length,0);
  assert.equal(calls.filter(c=>c.url.includes('avatar-authorize')).length,1,'Placement/status must not authorize');

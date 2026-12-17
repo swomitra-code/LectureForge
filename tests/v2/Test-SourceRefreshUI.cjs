@@ -30,7 +30,6 @@ function comparison(compatible=true){return {path:selection.path,old:{sha256:'OL
  answer=comparison();await get('reload-source').onclick();
  assert.equal(calls.filter(c=>c.url==='/api/source-choose').length,0,'Known path reload uses no picker');
  assert.equal(calls.filter(c=>c.url.startsWith('/api/source-reload')).length,0,'Comparison never applies automatically');
- assert.equal(get('source-old-sha').textContent,'OLD_SHA');assert.equal(get('source-new-sha').textContent,'NEW_SHA');
  assert.match(get('source-counts').textContent,/34 before.*34 now/);assert.equal(get('source-order').textContent,'Match');assert.match(get('source-dimensions').textContent,/match/);
  assert.match(get('source-confirmation').textContent,/Existing narration and avatar assets will be preserved/);
  get('source-cancel').onclick();await get('source-confirm').onclick();assert.equal(calls.filter(c=>c.url.startsWith('/api/source-reload')).length,0);
