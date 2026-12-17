@@ -49,6 +49,37 @@ async function shot(name){const s=await command('Page.captureScreenshot',{format
 async function reloadPage(){const previous=await evaluate('performance.timeOrigin');await command('Page.reload');for(let i=0;i<80;i++){try{if(await evaluate('performance.timeOrigin!=='+previous+'&&document.readyState===\"complete\"'))return;}catch{}await sleep(150);}throw Error('Reload did not complete');}
 async function click(selector){await evaluate('document.querySelector('+JSON.stringify(selector)+').click()');}
 async function stage(name){await click('[data-step="'+name+'"]');await until('document.querySelector("[data-workspace-stage='+name+']").classList.contains("is-current")');}
+const appearanceThemes={'forge-mist':'rgb(243, 246, 247)','quiet-harbor':'rgb(237, 243, 247)','warm-stone':'rgb(245, 242, 237)','midnight-studio':'rgb(25, 37, 47)'};
+async function theme(name){
+ const before=posts.length;
+ await evaluate('(()=>{const s=document.getElementById("studio-theme");s.value='+JSON.stringify(name)+';s.dispatchEvent(new Event("change",{bubbles:true}));})()');
+ check(name+' applies without writing project data',await evaluate('document.documentElement.dataset.theme==='+JSON.stringify(name)+'&&getComputedStyle(document.documentElement).backgroundColor==='+JSON.stringify(appearanceThemes[name])+'&&localStorage.getItem("lectureforge-theme")==='+JSON.stringify(name))&&posts.length===before);
+ await sleep(180);
+}
+function browserContrastAudit(){
+ const root=document.documentElement;
+ function rgb(s){const a=s.match(/[\d.]+/g)?.map(Number);return a?.length>=3&&a[3]!==0?a.slice(0,3):null;}
+ function lum(a){return a.map(x=>x/255).map(n=>n<=.04045?n/12.92:Math.pow((n+.055)/1.055,2.4)).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);}
+ function ratio(a,b){const v=[lum(a),lum(b)].sort((x,y)=>y-x);return (v[0]+.05)/(v[1]+.05);}
+ function bg(el){for(let p=el;p;p=p.parentElement){const c=rgb(getComputedStyle(p).backgroundColor);if(c)return c;}return rgb(getComputedStyle(root).backgroundColor);}
+ const bad=[];
+ for(const el of document.querySelectorAll('body *')){
+  if(el.closest('[hidden],button:disabled,input:disabled,select:disabled,textarea:disabled,option,#studio-placement-outline')||!el.getClientRects().length||getComputedStyle(el).visibility==='hidden')continue;
+  if(![...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())&&!el.matches('input:not([type=checkbox]),textarea,select'))continue;
+  const cs=getComputedStyle(el);if(cs.opacity<1)continue;
+  const fg=rgb(cs.color),back=bg(el);if(fg&&back&&ratio(fg,back)<4.5)bad.push([el.id||el.className||el.tagName,el.textContent.trim().slice(0,40),ratio(fg,back).toFixed(2),cs.color,back]);
+ }
+ // Also check semantic status and primary hover colors even when no alert is active.
+ const css=getComputedStyle(root),probe=document.createElement('span');document.body.append(probe);
+ function token(name){probe.style.color=css.getPropertyValue('--'+name).trim();return rgb(getComputedStyle(probe).color);}
+ for(const [fg,bg] of [['success','success-bg'],['warning','warning-bg'],['danger','danger-bg'],['on-accent','accent-hover']]){const r=ratio(token(fg),token(bg));if(r<4.5)bad.push([fg,bg,r.toFixed(2)]);}
+ probe.remove();return bad;
+}
+async function auditTheme(label){
+ const failures=await evaluate('('+browserContrastAudit.toString()+')()');
+ if(failures.length)throw Error(label+' text contrast below 4.5:1: '+JSON.stringify(failures));
+ check(label+' readable contrast and no horizontal overflow',await evaluate('document.documentElement.scrollWidth<=innerWidth+2'));
+}
 if(previewMode){server.listen(8871,'127.0.0.1',()=>console.log('SYNTHETIC QA ONLY: http://127.0.0.1:8871/ - no provider calls or production files'));}else (async()=>{try{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port+'/';
  const profile=path.join(output,'edge-profile');fs.mkdirSync(profile,{recursive:true});
@@ -58,7 +89,7 @@ if(previewMode){server.listen(8871,'127.0.0.1',()=>console.log('SYNTHETIC QA ONL
  const target=(await(await fetch('http://127.0.0.1:'+debug+'/json')).json()).find(t=>t.type==='page');ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);};
  await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});await command('Page.navigate',{url});
- await until('!!document.querySelector("#project-list button")');await until('document.querySelector(".brand-mark").naturalWidth===160&&document.querySelector(".home-hero-art").naturalWidth===1536');check('Original LectureForge artwork and compact mark load',true);check('Branded hero text retains its high-contrast foreground',await evaluate('getComputedStyle(document.querySelector(".home-hero p")).color==="rgb(208, 221, 227)"'));check('Browser favicon is available with image MIME type',await evaluate('fetch("/favicon.ico").then(r=>r.ok&&r.headers.get("content-type")==="image/x-icon")'));await shot('01-library');check('Saved lecture is immediately visible',await evaluate('!document.getElementById("projects").hidden'));await command('Emulation.setDeviceMetricsOverride',{width:430,height:900,deviceScaleFactor:1,mobile:false});await sleep(200);check('Branded library fits narrow viewport and keeps actions visible',await evaluate('document.documentElement.scrollWidth<=innerWidth+2&&document.getElementById("new").getBoundingClientRect().width>0&&document.querySelector(".home-hero-art").getBoundingClientRect().width>0'));await shot('01b-library-narrow');await command('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});
+ await until('!!document.querySelector("#project-list button")');await until('document.querySelector(".brand-mark").naturalWidth===160&&document.querySelector(".home-hero-art").naturalWidth===1536');check('Original LectureForge artwork and compact mark load',true);check('Branded hero text retains its high-contrast foreground',await evaluate('getComputedStyle(document.querySelector(".home-hero p")).color==="rgb(208, 221, 227)"'));check('Browser favicon is available with image MIME type',await evaluate('fetch("/favicon.ico").then(r=>r.ok&&r.headers.get("content-type")==="image/x-icon")'));check('Forge Mist is the default for a fresh browser profile',await evaluate('document.documentElement.dataset.theme==="forge-mist"&&document.getElementById("studio-theme").value==="forge-mist"&&getComputedStyle(document.documentElement).backgroundColor==="rgb(243, 246, 247)"'));await auditTheme('Forge Mist library');await shot('01-library');check('Saved lecture is immediately visible',await evaluate('!document.getElementById("projects").hidden'));await command('Emulation.setDeviceMetricsOverride',{width:430,height:900,deviceScaleFactor:1,mobile:false});await sleep(200);check('Branded library fits narrow viewport and keeps actions visible',await evaluate('document.documentElement.scrollWidth<=innerWidth+2&&document.getElementById("new").getBoundingClientRect().width>0&&document.querySelector(".home-hero-art").getBoundingClientRect().width>0'));await shot('01b-library-narrow');await command('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});
  await click('#project-list button');await until('document.getElementById("project").classList.contains("workspace-ready")&&document.querySelector("#studio-steps [aria-current=step]").dataset.step==="prepare"');
  check('Brand illustration stays on library; working header remains compact',await evaluate('document.getElementById("home").hidden&&document.querySelector(".brand-mark").getBoundingClientRect().height<=44'));check('Prepare is the only visible stage',await evaluate('[...document.querySelectorAll("[data-workspace-stage]")].filter(x=>getComputedStyle(x).display!=="none").length===1'));check('Source fingerprint removed, source actions visible, folder shortcuts grouped',await evaluate('!document.getElementById("source-fingerprint")&&document.getElementById("reload-source").offsetWidth>0&&document.getElementById("choose-source").offsetWidth>0&&!document.querySelector(".project-files").open'));await shot('02-prepare');
  check('Prepare shows one editable script and separate include controls',await evaluate('document.querySelectorAll("#slides article:not([hidden])").length===1&&document.querySelectorAll("#prepare-slide-list input").length===3&&document.getElementById("prepare-scope-count").textContent==="3 of 3 included"'));
@@ -97,6 +128,33 @@ if(previewMode){server.listen(8871,'127.0.0.1',()=>console.log('SYNTHETIC QA ONL
  await shot('07c-dragged-placement');await evaluate('document.getElementById("placement-reset").click()');await until('document.getElementById("placement-status").textContent==="Project default restored"');check('Reset removes only this slide override',placement.overrides.length===0&&posts.filter(x=>x.p==='/api/assembly-placement').length===3);
  await stage('narration');await reloadPage();await until('document.querySelector("#studio-steps [aria-current=step]")?.dataset.step==="narration"&&document.getElementById("review-title").textContent.includes("Slide 3")');check('Stage and last slide restored',await evaluate('document.getElementById("review-title").textContent.includes("Slide 3")'));await sleep(2400);check('Background avatar polling preserves narration review',await evaluate('!document.getElementById("review-panel").hidden&&document.getElementById("review-title").textContent.includes("Slide 3")'));
  await command('Emulation.setDeviceMetricsOverride',{width:430,height:900,deviceScaleFactor:1,mobile:false});await sleep(300);check('Narrow screen has no page-width overflow',await evaluate('document.documentElement.scrollWidth<=innerWidth+2'));await shot('08-narrow');
+ // Verify every theme against the same active lecture across the complete workflow.
+ await command('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});
+ await stage('prepare');
+ await evaluate('document.querySelector("#slides article:not([hidden]) .script").value="Unsaved theme test draft";document.querySelector("#slides article:not([hidden]) .script").dispatchEvent(new Event("input",{bubbles:true}))');
+ await theme('quiet-harbor');
+ check('Theme change retains an unsaved script and the active workflow stage',await evaluate('document.querySelector("#slides article:not([hidden]) .script").value==="Unsaved theme test draft"&&document.querySelector("#stage-prepare").classList.contains("is-current")&&document.getElementById("prepare-edit-status").textContent==="Unsaved changes"'));
+ await evaluate('document.querySelector("#slides article:not([hidden]) .script").value='+JSON.stringify(fixture.slides[1].script)+';document.querySelector("#slides article:not([hidden]) .script").dispatchEvent(new Event("input",{bubbles:true}))');
+ await reloadPage();await until('document.querySelector("#stage-prepare").classList.contains("is-current")');
+ check('Theme survives reload without changing the saved project',await evaluate('document.getElementById("studio-theme").value==="quiet-harbor"&&document.documentElement.dataset.theme==="quiet-harbor"'));
+ for(const name of Object.keys(appearanceThemes)){
+  await theme(name);
+  for(const step of ['prepare','narration','avatars','production','assemble']){
+   await stage(step);await sleep(250);await auditTheme(name+' '+step);await shot('theme-'+name+'-'+step);
+  }
+  await click('#back');await until('!document.getElementById("home").hidden');await auditTheme(name+' library');await shot('theme-'+name+'-library');
+  await click('#project-list button');await until('document.getElementById("project").classList.contains("workspace-ready")&&!document.getElementById("project").hidden');
+ }
+ await command('Emulation.setDeviceMetricsOverride',{width:430,height:900,deviceScaleFactor:1,mobile:false});
+ for(const step of ['prepare','narration','avatars','production','assemble']){
+  await stage(step);await sleep(200);await auditTheme('Midnight Studio narrow '+step);
+  if(step==='narration'||step==='assemble')await shot('theme-midnight-narrow-'+step);
+ }
+ await command('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});
+ await theme('forge-mist');
+ await evaluate('localStorage.setItem("lectureforge-theme","invalid-theme")');await stage('narration');await reloadPage();await until('document.querySelector("#studio-steps [aria-current=step]")?.dataset.step==="narration"');
+ check('Unknown saved theme safely falls back to Forge Mist',await evaluate('document.documentElement.dataset.theme==="forge-mist"&&document.getElementById("studio-theme").value==="forge-mist"'));
+ await theme('forge-mist');
  // Exercise a realistic lecture length without relying on any user-owned projects.
  await command('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});for(let n=4;n<=34;n++){fixture.slides.push({number:n,title:'Synthetic lecture slide '+n,enabled:true,script:'Synthetic script '+n,post_speech_silence_seconds:0});selected[n]=0;}fixture.source.slide_count=34;fixture.version++;await reloadPage();await until('document.querySelector("#studio-steps [aria-current=step]")?.dataset.step==="narration"&&document.querySelectorAll("#review-slide option").length===34');await stage('prepare');await until('document.querySelectorAll("#prepare-slide-list .prepare-slide-item").length===34');await click('#prepare-slide-list button[data-slide="34"]');check('34-slide deck still has one visible script editor',await evaluate('document.querySelectorAll("#slides article:not([hidden])").length===1&&document.querySelector("#slides article:not([hidden])").dataset.number==="34"'));await reloadPage();await until('document.querySelector("#slides article:not([hidden])")?.dataset.number==="34"');check('Prepare remembers the last edited slide after reload',true);await stage('narration');await until('document.querySelectorAll("#review-slide option").length===34&&!document.getElementById("review-slide").disabled');await evaluate('document.getElementById("review-slide").value="34";document.getElementById("review-slide").dispatchEvent(new Event("change"))');await until('document.getElementById("review-title").textContent.includes("Slide 34")');check('Go to slide directly navigates a 34-slide lecture',true);
  check('No uncaught JavaScript errors',errors.length===0);check('No real provider or assembly route called',posts.every(x=>['/api/thumbnails','/api/narration-select','/api/selection-review','/api/avatar-authorize','/api/workflow-mode','/api/assembly-placement','/api/engine-settings','/api/save'].includes(x.p)));

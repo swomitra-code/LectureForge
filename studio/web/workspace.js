@@ -5,6 +5,16 @@ const studioSteps=['prepare','narration','avatars','production','assemble'];
 let studioProjectId=null,studioStage='prepare',studioSlideSignature='',studioModeBusy=false,prepareNumber=null,prepareItems=new Map();
 function studioStore(key,value){try{if(localStorage.getItem(key)!==value)localStorage.setItem(key,value);}catch{}}
 function studioRead(key){try{return localStorage.getItem(key);}catch{return null;}}
+// Appearance is a browser preference, not lecture state. No project or provider request.
+const studioThemes=['forge-mist','quiet-harbor','warm-stone','midnight-studio'];
+function studioApplyTheme(value,{persist=false}={}){
+ const theme=studioThemes.includes(value)?value:'forge-mist';
+ document.documentElement.dataset.theme=theme;
+ $('studio-theme').value=theme;
+ if(persist)studioStore('lectureforge-theme',theme);
+}
+studioApplyTheme(studioRead('lectureforge-theme'));
+$('studio-theme').addEventListener('change',()=>studioApplyTheme($('studio-theme').value,{persist:true}));
 function studioText(id,value){const element=$(id);if(element&&element.textContent!==value)element.textContent=value;}
 function studioDecorateProjectCard(button,p){const title=document.createElement('strong');title.textContent=p.name;const info=document.createElement('small');const last=studioRead(studioStageKey(p.id));info.textContent=p.slides+' slides'+(studioSteps.includes(last)?' · Last viewed: '+last:'');button.replaceChildren(title,info);}
 function studioUpdateMode(){const banner=$('studio-mode-banner');banner.hidden=!offlineQA;$('narration-qa-help').hidden=!offlineQA;if(!offlineQA)return;for(const id of ['generate','narration-test','authorize-preview','confirm-avatars','create-recording','retry-assembly','refresh-avatar-looks']){const button=$(id);button.disabled=true;button.title='Disabled in isolated real-file QA.';}}
