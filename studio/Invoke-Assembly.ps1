@@ -1,4 +1,4 @@
-﻿param([string]$RuntimeRoot,[string]$Id,[string]$Attempt)
+param([string]$RuntimeRoot,[string]$Id,[string]$Attempt)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'Assembly.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Recording.psm1') -Force
@@ -22,11 +22,11 @@ try{
   if(-not $now.ready -or $now.binding -ne $a.current.binding){throw 'Inputs changed during assembly. Validated working deck preserved; check readiness and retry.'}
   [void][IO.Directory]::CreateDirectory($a.current.folder)
   $dest=Join-Path $a.current.folder $a.current.filename
-  if(Test-Path $dest){$dest=Join-Path $a.current.folder ([IO.Path]::GetFileNameWithoutExtension($a.current.filename)+'_'+$Attempt+'.pptx')}
+  if(Test-Path -LiteralPath $dest){$dest=Join-Path $a.current.folder ([IO.Path]::GetFileNameWithoutExtension($a.current.filename)+'_'+$Attempt+'.pptx')}
   # Copy to a unique temporary file; publish atomically without replacing any output.
   $tmp=Join-Path $a.current.folder ($Attempt+'.partial')
   [IO.File]::Copy((Join-Path $attemptDir 'deck.pptx'),$tmp,$false)
-  if((Get-FileHash $tmp).Hash -ne $result.output_sha256){throw 'Export copy hash mismatch.'}
+  if((Get-FileHash -LiteralPath $tmp).Hash -ne $result.output_sha256){throw 'Export copy hash mismatch.'}
   [IO.File]::Move($tmp,$dest)
   $a.current.output=$dest;$a.current.output_sha256=$result.output_sha256;$a.current.stage='Complete';$a.current.lease=$null;Add-LFAssemblyEvent $a.current 'Complete' 0 $dest
   $a.last_success=$a.current.PSObject.Copy();Write-LFJson (Join-Path $d 'assembly.json') $a

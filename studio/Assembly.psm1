@@ -95,26 +95,69 @@ function Get-LFAssemblyInputs($Root,$Id,$Dir,[string]$Mode='avatar'){
  $snapshot=@{project=$Id;source_sha256=$p.source.sha256;authorization=$selection.binding_sha256;placement_version=$placement.version;slides=$rows}
  @{ready=($errors.Count -eq 0);errors=$errors;binding=Get-LFTextHash (ConvertTo-LFCanonicalJson $snapshot);snapshot=$snapshot;placement=$placement;default_placement=$p.preset.placement;project_name=$p.name}
 }
-function Get-LFAssemblyReadiness($Root,$Id,[string]$Mode='avatar'){Invoke-LFNarrationLock $Root $Id {param($dir) Get-LFAssemblyInputs $Root $Id $dir $Mode}}
+function Get-LFAssemblyReadiness($Root,$Id,[string]$Mode='avatar'){Invoke-LFNarrationLock $Root $Id {param($dir) $input=Get-LFAssemblyInputs $Root $Id $dir $Mode;$input.default_filename=Get-LFDefaultAssemblyFilename $input.project_name $Mode;$input}}
 function Get-LFAssemblyStatus($Root,$Id){Invoke-LFNarrationLock $Root $Id {param($dir) Read-LFAssembly $dir}}
 function Test-LFAssemblyOwner($Lease){if(-not $Lease){return $false};$p=Get-Process -Id $Lease.pid -ErrorAction SilentlyContinue;return ($p -and $p.StartTime.ToUniversalTime().Ticks.ToString() -eq $Lease.started)}
-function Request-LFAssembly($Root,$Id,$Expected,$Folder,[string]$Mode='avatar'){
+function Get-LFDefaultAssemblyFilename([string]$ProjectName,[string]$Mode='avatar'){
+ $name=[regex]::Replace($ProjectName,'[^\p{L}\p{N} _-]','_').Trim()
+ if(-not $name){$name='Lecture'}
+ if($name.Length -gt 55){$name=$name.Substring(0,55)}
+ $name+$(if($Mode -eq 'voice'){'_VOICE_ONLY.pptx'}else{'_RECORDING.pptx'})
+}
+function Resolve-LFAssemblyFilename([string]$Filename,[string]$ProjectName,[string]$Mode='avatar'){
+ $name=$Filename.Trim()
+ if(!$name){return Get-LFDefaultAssemblyFilename $ProjectName $Mode}
+ if($name -match '[\\/:*?"<>|\x00-\x1f]' -or $name.EndsWith('.') -or $name -in '.','..'){throw 'Enter a file name only, without folders or Windows-invalid characters.'}
+ if(!$name.EndsWith('.pptx',[StringComparison]::OrdinalIgnoreCase)){$name+='.pptx'}
+ $stem=[IO.Path]::GetFileNameWithoutExtension($name)
+ if(!$stem.Trim() -or $stem.EndsWith('.') -or $stem.EndsWith(' ') -or $stem -match '^(CON|PRN|AUX|NUL|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3])(?:\.|$)'){throw 'Choose a valid, non-reserved PowerPoint file name.'}
+ if($name.Length -gt 80){throw 'Choose a shorter file name (80 characters including .pptx maximum).'}
+ return $name
+}
+function Resolve-LFAssemblyFolder([string]$Folder){
+ $value=$Folder.Trim()
+ if($value -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/?*.][^\\/:*?"<>|]*\\[^\\/:*?"<>|]+)' -or $value -match '["<>|?*\x00-\x1f]' -or ($value.Substring(2) -match ':')){throw 'Choose an absolute Windows output folder.'}
+ $full=[IO.Path]::GetFullPath($value)
+ $pathRoot=[IO.Path]::GetPathRoot($full)
+ if($full.Length -gt $pathRoot.Length){$full=$full.TrimEnd('\','/')}
+ if($full.Length -gt 160){throw 'Choose a shorter output folder (160 characters maximum).'}
+ if(Test-Path -LiteralPath $full -PathType Leaf){throw 'Choose a folder, not a file.'}
+ return $full
+}
+function Get-LFOutputPreferences($Root){
+ $path=Join-Path (Get-LFRoot $Root) 'output-preferences.json'
+ if(Test-Path -LiteralPath $path){$state=Read-LFSharedJson $path;if($state.schema -ne 'lectureforge-output-preferences-1'){throw 'Unsupported output preferences.'};return $state}
+ @{schema='lectureforge-output-preferences-1';default_folder=''}
+}
+function Set-LFOutputPreferences($Root,[string]$DefaultFolder){
+ $root=Get-LFRoot $Root
+ $folder=if(!$DefaultFolder.Trim()){''}else{Resolve-LFAssemblyFolder $DefaultFolder}
+ $state=@{schema='lectureforge-output-preferences-1';default_folder=$folder}
+ [void][IO.Directory]::CreateDirectory($root)
+ Write-LFJson (Join-Path $root 'output-preferences.json') $state
+ $state
+}
+function Request-LFAssembly($Root,$Id,$Expected,$Folder,[string]$Mode='avatar',[string]$Filename=''){
  Invoke-LFNarrationLock $Root $Id {param($dir)
   $a=Read-LFAssembly $dir
   if(-not $Mode){$Mode='avatar'}
   if($Mode -notin 'avatar','voice'){throw 'Unknown assembly mode.'}
-  if($a.current -and $a.current.stage -notin 'Complete','Exception'){if($a.current.binding -ne $Expected){throw 'Another assembly is already active.'};return $a}
+  if(-not ([string]$Folder).Trim()){$Folder=(Get-LFOutputPreferences $Root).default_folder}
+  if(-not $Folder){$Folder=Join-Path $dir 'output'}
+  $folderPath=Resolve-LFAssemblyFolder $Folder
+  $projectName=(Read-LFProject $Root $Id).name
+  $fileName=Resolve-LFAssemblyFilename $Filename $projectName $Mode
+  if($a.current -and $a.current.stage -notin 'Complete','Exception'){
+   if($a.current.binding -ne $Expected -or $a.current.folder -ne $folderPath -or $a.current.filename -ne $fileName){throw 'Another assembly is already active. Wait for it to complete before changing the destination.'}
+   return $a
+  }
   $input=Get-LFAssemblyInputs $Root $Id $dir $Mode
   if(-not $input.ready){throw ($input.errors -join '; ')};if($Expected -ne $input.binding){throw 'Assembly inputs changed. Check readiness again.'}
-  if(-not $Folder){$Folder=Join-Path $dir 'output'}
-  if(-not [IO.Path]::IsPathRooted($Folder) -or $Folder.Contains('"') -or $Folder -match '[\r\n]'){throw 'Choose an absolute output folder.'}
-  $folderPath=[IO.Path]::GetFullPath($Folder).TrimEnd('\');if($folderPath.Length -gt 160){throw 'Choose a shorter output folder (160 characters maximum).'}
-  if($a.current -and $a.current.stage -eq 'Complete' -and $a.current.binding -eq $Expected -and $a.current.folder -eq $folderPath -and (Test-Path $a.current.output) -and (Get-FileHash $a.current.output).Hash -eq $a.current.output_sha256){return $a}
+  if($a.current -and $a.current.stage -eq 'Complete' -and $a.current.binding -eq $Expected -and $a.current.folder -eq $folderPath -and $a.current.filename -eq $fileName -and (Test-Path -LiteralPath $a.current.output) -and (Get-FileHash -LiteralPath $a.current.output).Hash -eq $a.current.output_sha256){return $a}
   $attempt=[guid]::NewGuid().ToString('N').Substring(0,8);$attemptDir=Join-Path $dir "r/$attempt";[void][IO.Directory]::CreateDirectory($attemptDir)
   Write-LFImmutableJson (Join-Path $attemptDir 'input.json') $input.snapshot
   if($a.current){$a.history+=,$a.current}
-  $name=[regex]::Replace($input.project_name,'[^\p{L}\p{N} _-]','_').Trim();if(-not $name){$name='Lecture'};if($name.Length -gt 55){$name=$name.Substring(0,55)}
-  $a.current=[pscustomobject]@{id=$attempt;binding=$Expected;stage='Queued';slide=0;total=$input.snapshot.slides.Count;folder=$folderPath;mode=$Mode;filename=($name+$(if($Mode -eq 'voice'){'_VOICE_ONLY.pptx'}else{'_RECORDING.pptx'}));output=$null;output_sha256=$null;error=$null;lease=$null;events=@();created_utc=[DateTime]::UtcNow.ToString('o')}
+  $a.current=[pscustomobject]@{id=$attempt;binding=$Expected;stage='Queued';slide=0;total=$input.snapshot.slides.Count;folder=$folderPath;mode=$Mode;filename=$fileName;output=$null;output_sha256=$null;error=$null;lease=$null;events=@();created_utc=[DateTime]::UtcNow.ToString('o')}
   Add-LFAssemblyEvent $a.current 'Readiness validated' 0 ($input.snapshot.slides.Count.ToString()+' slides ready')
   Add-LFAssemblyEvent $a.current 'Assembly request accepted'
   Write-LFJson (Join-Path $dir 'assembly.json') $a;$a
@@ -133,7 +176,7 @@ function Start-LFAssemblyTask($Root){
 }
 function Open-LFRecording($Root,$Id,$Kind){
  $state=Get-LFAssemblyStatus $Root $Id;$s=$state.last_success
- if(-not $s -or -not (Test-Path $s.output) -or (Get-FileHash $s.output).Hash -ne $s.output_sha256){throw 'No intact validated Recording PowerPoint is available.'}
+ if(-not $s -or -not (Test-Path -LiteralPath $s.output) -or (Get-FileHash -LiteralPath $s.output).Hash -ne $s.output_sha256){throw 'No intact validated Recording PowerPoint is available.'}
  if($Kind -eq 'deck'){Start-Process -FilePath $s.output}elseif($Kind -eq 'folder'){Start-Process explorer.exe -ArgumentList ('"'+(Split-Path $s.output)+'"')}else{throw 'Unknown open action.'}
  @{opened=$true;path=$s.output}
 }

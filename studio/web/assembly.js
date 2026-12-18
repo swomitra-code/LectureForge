@@ -2,6 +2,59 @@
 let assemblyReady=null,assemblyProject=null,assemblyBusy=false,assemblySubmitting=false,assemblyState=null,choiceTimer=null;
 const assemblyMode=()=>typeof studioOutputMode==='function'?studioOutputMode():($('assembly-mode').value==='voice'?'voice':'avatar');
 function setAssemblyModeUI(){const voice=assemblyMode()==='voice';$('assembly-placement-panel').hidden=voice;$('assembly-mode-help').textContent=voice?'Embed the selected narration on each enabled slide. No new avatar jobs or HeyGen charges; existing submitted jobs are unaffected.':'Embed verified presenter video on each enabled slide.';$('create-recording').textContent=voice?'Create voice-only PowerPoint':'Create recording PowerPoint';}
+let destinationProject=null,destinationMode=null,destinationAutoName='',outputPreferences=null,outputPreferenceSaving=false;
+const outputValue=()=>($('output-folder').value||'').trim();
+const defaultOutputFolder=()=>outputPreferences?.default_folder||'';
+function outputControls(){
+ const active=assemblyState?.current&&assemblyProject===project?.id&&!['Complete','Exception'].includes(assemblyState.current.stage);
+ const locked=!!active||assemblySubmitting||outputPreferenceSaving||destinationProject!==project?.id;
+ $('output-filename').disabled=locked;$('output-folder').disabled=locked;
+ $('choose-output').disabled=locked||!!choiceTimer;
+ const folder=outputValue(),saved=defaultOutputFolder(),same=folder.toLowerCase()===saved.toLowerCase();
+ $('output-default-status').textContent=saved?'Default: '+saved:'Default: project output folder';
+ $('output-make-default').disabled=locked||!folder||same;
+ $('output-use-default').disabled=locked||same;
+ $('output-clear-default').hidden=!saved;$('output-clear-default').disabled=locked;
+}
+function syncOutputFilename(){
+ if(!assemblyReady||destinationProject!==project?.id||assemblyReady.mode!==assemblyMode())return;
+ const next=assemblyReady.default_filename||'';
+ const input=$('output-filename');
+ if(destinationMode!==assemblyMode()){
+  if(!input.value||input.value===destinationAutoName)input.value=next;
+  destinationMode=assemblyMode();
+ }
+ destinationAutoName=next;input.placeholder=next||'Automatic file name';
+}
+async function initializeOutput(id,current){
+ if(destinationProject===id)return;
+ const prefs=await request('/api/output-preferences');
+ if(project?.id!==id)return;
+ outputPreferences=prefs;destinationProject=id;destinationMode=assemblyMode();
+ destinationAutoName=assemblyReady?.default_filename||'';
+ const pending=current&&current.stage!=='Complete';
+ $('output-folder').value=pending&&current.folder?current.folder:(defaultOutputFolder()||current?.folder||'');
+ $('output-filename').value=current&&(current.mode||'avatar')===destinationMode&&current.filename?current.filename:destinationAutoName;
+ $('output-filename').placeholder=destinationAutoName||'Automatic file name';
+ outputControls();
+}
+async function saveOutputPreference(clear=false){
+ const id=project?.id;if(!id||outputPreferenceSaving)return;
+ const previous=defaultOutputFolder();
+ outputPreferenceSaving=true;outputControls();
+ try{
+  const prefs=await request('/api/output-preferences',{default_folder:clear?'':outputValue()});
+  if(project?.id!==id)return;
+  outputPreferences=prefs;
+  if(!clear)$('output-folder').value=prefs.default_folder;
+  else if(outputValue().toLowerCase()===previous.toLowerCase())$('output-folder').value='';
+  message(clear?'Default output folder cleared.':'Default output folder saved.');
+ }finally{outputPreferenceSaving=false;outputControls();}
+}
+$('output-folder').oninput=outputControls;
+$('output-make-default').onclick=()=>action(()=>saveOutputPreference());
+$('output-clear-default').onclick=()=>action(()=>saveOutputPreference(true));
+$('output-use-default').onclick=()=>{$('output-folder').value=defaultOutputFolder();outputControls();};
 let placementDraft=null,placementSaving=false,placementGesture=null;
 const placementKeys=['left','top','width'];
 const placementFactor=()=>project.source.width_emu/project.source.height_emu*560/640;
@@ -67,10 +120,10 @@ async function checkAssembly(refreshPlacement=true){
  if(!project||stopped)return;
  const id=project.id,version=project.version,mode=assemblyMode();setAssemblyModeUI();const d=await request('/api/assembly-ready?id='+id+(mode==='voice'?'&mode=voice':''));
  if(project?.id!==id||project.version!==version||assemblyMode()!==mode)return;
- assemblyReady={...d,mode};assemblyProject=id;
+ assemblyReady={...d,mode};assemblyProject=id;syncOutputFilename();
  $('assembly-gate').textContent=d.ready&&mode==='voice'?`${d.snapshot.slides.length} slides have verified selected audio. Ready for voice-only assembly.`:d.ready?`${d.snapshot.slides.length} slides ready for assembly.`:d.errors.join('\n');
  const active=assemblyState?.current&&!['Complete','Exception'].includes(assemblyState.current.stage);
- $('create-recording').disabled=offlineQA||dirty||active||!d.ready||!!(mode==='avatar'&&placementDraft?.id===id&&placementDraft.dirty);
+ $('create-recording').disabled=offlineQA||dirty||destinationProject!==id||active||!d.ready||!!(mode==='avatar'&&placementDraft?.id===id&&placementDraft.dirty);
  if(refreshPlacement&&mode==='avatar'){
   const selected=$('placement-slide').value;
   $('placement-slide').replaceChildren();
@@ -90,6 +143,7 @@ async function loadAssembly(){
   const d=await request('/api/assembly-status?id='+id);
   if(project?.id!==id)return;
   assemblyState=d;const c=d.current,active=c&&!['Complete','Exception'].includes(c.stage);
+  await initializeOutput(id,c);if(project?.id!==id)return;
   const stale=c?.stage==='Complete'&&assemblyReady&&c.binding!==assemblyReady.binding;
   $('assembly-mode').disabled=!!active||assemblySubmitting;
   $('assembly-progress').textContent=stale?'Previous recording available. Inputs changed; create a new recording.':c?(c.stage==='Complete'?'RECORDING POWERPOINT READY':c.stage+(c.slide?' - Slide '+c.slide:'')+(c.error?' - '+c.error:'')):'';
@@ -97,25 +151,25 @@ async function loadAssembly(){
   $('retry-assembly').hidden=c?.stage!=='Exception'||(c.mode||'avatar')!==assemblyMode();$('retry-assembly').disabled=offlineQA;
   $('recording-path').textContent=d.last_success?.output||'';$('recording-kind').textContent=d.last_success?(d.last_success.mode==='voice'?'Last completed: voice-only':'Last completed: avatar + narration'):'';
   $('open-recording').hidden=$('open-output').hidden=!d.last_success;
-  if(changedProject)$('output-folder').value=c?.folder||'';if(typeof studioAssemblyPresentation==='function')studioAssemblyPresentation();
+  syncOutputFilename();outputControls();if(typeof studioAssemblyPresentation==='function')studioAssemblyPresentation();
  }catch(e){message(e.message,true);}finally{assemblyBusy=false;}
 }
 async function createRecording(){
- if(assemblySubmitting)return;if(offlineQA)throw Error('Final assembly is disabled in isolated QA.');
+ if(assemblySubmitting)return;if(outputPreferenceSaving||destinationProject!==project?.id)throw Error('Wait for the output settings to finish loading or saving.');if(offlineQA)throw Error('Final assembly is disabled in isolated QA.');
  if(assemblyMode()==='avatar'&&placementDraft?.id===project?.id&&(placementDraft.dirty||placementSaving))throw Error('Save or discard the pending avatar placement before assembly.');
  let submitted=false,failure='';
- assemblySubmitting=true;$('assembly-mode').disabled=true;$('create-recording').disabled=true;$('retry-assembly').disabled=true;
+ assemblySubmitting=true;outputControls();$('assembly-mode').disabled=true;$('create-recording').disabled=true;$('retry-assembly').disabled=true;
  $('assembly-progress').textContent='Validating readiness...';message('Validating Recording PowerPoint inputs.');
  try{
   await save();await checkAssembly();
   if(!assemblyReady.ready)throw Error(assemblyReady.errors.join('; ')||'Recording PowerPoint inputs are not ready.');
   $('assembly-progress').textContent='Readiness passed. Submitting assembly request...';
-  const accepted=await request('/api/assembly-create?id='+project.id,{expected:assemblyReady.binding,folder:$('output-folder').value,mode:assemblyMode()});
+  const accepted=await request('/api/assembly-create?id='+project.id,{expected:assemblyReady.binding,folder:$('output-folder').value,filename:$('output-filename').value,mode:assemblyMode()});
   submitted=true;
-  assemblyState=accepted;$('assembly-progress').textContent=accepted.current?.stage||'Assembly request accepted';
+  assemblyState=accepted;if(accepted.current){$('output-filename').value=accepted.current.filename||$('output-filename').value;$('output-folder').value=accepted.current.folder||$('output-folder').value;}$('assembly-progress').textContent=accepted.current?.stage||'Assembly request accepted';
   message('Assembly request accepted. Progress will update here.');await loadAssembly();
  }catch(e){failure='Assembly request failed - '+e.message;$('assembly-progress').textContent=failure;throw e;}
- finally{assemblySubmitting=false;await loadAssembly();if(!submitted){$('create-recording').disabled=offlineQA||dirty||!assemblyReady?.ready;if(failure)$('assembly-progress').textContent=failure;}}
+ finally{assemblySubmitting=false;outputControls();await loadAssembly();if(!submitted){$('create-recording').disabled=offlineQA||dirty||!assemblyReady?.ready;if(failure)$('assembly-progress').textContent=failure;}}
 }
 $('assembly-mode').onchange=()=>action(async()=>{if(!project)return;const mode=$('assembly-mode').value;try{await studioSetFormat(mode);}finally{studioSyncFormat();}});
 $('check-assembly').onclick=()=>typeof runButton==='function'?runButton($('check-assembly'),'Checking...',async()=>{await checkAssembly();message(assemblyReady?.ready?'Readiness check passed.':'Readiness check complete. Review the listed requirements.',false);}):action(checkAssembly);$('create-recording').onclick=$('retry-assembly').onclick=()=>action(createRecording);$('placement-slide').onchange=()=>{if(placementDraft?.id===project?.id&&(placementDraft.dirty||placementSaving)){$('placement-slide').value=String(placementDraft.slide);placementStatus('Save or discard the pending placement before changing slides.');}else placementForm();};
@@ -140,10 +194,10 @@ $('open-recording').onclick=()=>action(()=>request('/api/recording-open?id='+pro
 $('choose-output').onclick=()=>action(async()=>{
  const button=$('choose-output'),id=project.id;if(button.disabled)return;button.disabled=true;
  const original=button.textContent;button.textContent='Choosing folder...';
- function finish(){clearInterval(choiceTimer);choiceTimer=null;button.disabled=false;button.textContent=original;}
+ function finish(){clearInterval(choiceTimer);choiceTimer=null;button.textContent=original;outputControls();}
  try{await request('/api/output-choose?id='+id,{folder:$('output-folder').value});message('Choose a folder in the Windows Explorer dialog.');
  let count=0,polling=false;choiceTimer=setInterval(async()=>{if(polling)return;polling=true;try{
-  const d=await request('/api/output-choice?id='+id);if(++count>300||['selected','cancelled','error'].includes(d.state)){finish();if(project?.id===id){if(d.state==='selected'){$('output-folder').value=d.path;message('Output folder selected.');}else message(d.state==='cancelled'?'Folder selection cancelled.':d.error||'Folder selection did not complete.',d.state==='error');}}
+  const d=await request('/api/output-choice?id='+id);if(++count>300||['selected','cancelled','error'].includes(d.state)){finish();if(project?.id===id){if(d.state==='selected'){$('output-folder').value=d.path;outputControls();message('Output folder selected.');}else message(d.state==='cancelled'?'Folder selection cancelled.':d.error||'Folder selection did not complete.',d.state==='error');}}
  }catch(e){finish();if(project?.id===id)message(e.message,true);}finally{polling=false;}},1000);
  }catch(e){finish();throw e;}
 });

@@ -98,7 +98,7 @@ function studioProjectRendered(){
  if(studioProjectId!==project.id){
   $('prepare-setup').open=!project.slides.some(s=>s.script?.trim());
   $('script-import-report').hidden=true;$('engine-picker').open=false;$('avatar-picker').open=false;$('avatar-placement-host').hidden=true;$('placement-batch-confirm').hidden=true;
-  assemblyProject=null;assemblyReady=null;assemblyState=null;placementDraft=null;assemblyUIKey='';avatarViewProject=null;avatarState=null;avatarRowsSignature='';$('avatar-dashboard').hidden=true;$('avatar-jobs').replaceChildren();$('assembly-progress').textContent='';$('recording-kind').textContent='';$('recording-path').textContent='';$('open-recording').hidden=$('open-output').hidden=$('retry-assembly').hidden=true;$('create-recording').disabled=true;
+  assemblyProject=null;assemblyReady=null;assemblyState=null;destinationProject=null;placementDraft=null;assemblyUIKey='';avatarViewProject=null;avatarState=null;avatarRowsSignature='';$('avatar-dashboard').hidden=true;$('avatar-jobs').replaceChildren();$('assembly-progress').textContent='';$('recording-kind').textContent='';$('recording-path').textContent='';$('open-recording').hidden=$('open-output').hidden=$('retry-assembly').hidden=true;$('create-recording').disabled=true;
   studioProjectId=project.id;studioSlideSignature='';prepareNumber=Number(studioRead('lectureforge-prepare-slide:'+project.id))||null;
   const remembered=Number(studioRead(studioSlideKey(project.id)));
   if(project.slides.some(s=>s.number===remembered&&s.enabled))reviewNumber=remembered;
