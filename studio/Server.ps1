@@ -86,7 +86,7 @@ try{
    $stream.ReadTimeout=15000
    $body=New-Object byte[] ([int]$size);$read=0
    while($read -lt $size){$got=$stream.Read($body,$read,[int]$size-$read);if($got -le 0){throw 'Incomplete upload.'};$read+=$got}
-   if($offlineQA -and $method -eq 'POST' -and $path -notin @('/api/source-choose','/api/new-source','/api/new','/api/save','/api/workflow-mode','/api/library-folders','/api/thumbnails','/api/source-compare','/api/source-reload','/api/source-folder','/api/folder','/api/selection-review','/api/selection-change','/api/narration-select','/api/narration-restore','/api/engine-settings','/api/engine-choice','/api/assembly-placement','/api/output-choose','/api/output-preferences','/api/avatar-calibration-approve','/api/stop')){throw 'Offline QA: paid media generation, provider access, and final assembly are disabled. Use the production Studio for those operations.'}
+   if($offlineQA -and $method -eq 'POST' -and $path -notin @('/api/source-choose','/api/new-source','/api/new','/api/save','/api/workflow-mode','/api/library-folders','/api/thumbnails','/api/source-compare','/api/source-reload','/api/source-folder','/api/folder','/api/selection-review','/api/selection-change','/api/narration-select','/api/narration-restore','/api/engine-settings','/api/engine-choice','/api/engine-version','/api/assembly-placement','/api/output-choose','/api/output-preferences','/api/avatar-calibration-approve','/api/stop')){throw 'Offline QA: paid media generation, provider access, and final assembly are disabled. Use the production Studio for those operations.'}
    if($method -eq 'GET' -and $path -eq '/api/health'){
     $beatFile=Join-Path $root "$Instance.worker.json"
     $beat=if(Test-Path $beatFile){Read-WorkerHeartbeat $beatFile}else{[pscustomobject]@{stage='starting';utc=[DateTime]::UtcNow.ToString('o')}}
@@ -242,6 +242,12 @@ try{
     $versionProject=New-LFAvatarVersion $root $query['id'] $data.version $data.look_id
     # Library organization must not affect the newly published production version.
     try{$library=Get-LFLibrary $root;$folder=$library.assignments|Where-Object project_id -eq $query['id']|Select-Object -First 1;if($folder){$null=Update-LFLibrary $root ([pscustomobject]@{version=$library.version;operation='move';project_ids=@($versionProject.id);folder_id=$folder.folder_id})}}catch{$versionProject|Add-Member NoteProperty avatar_version_folder_warning 'New version is unfiled; you can move it from the lecture library.' -Force}
+    Reply $stream 200 $versionProject
+   }elseif($method -eq 'POST' -and $path -eq '/api/engine-version'){
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    if($data.confirm -ne $true){throw 'Confirm creation of a separate engine comparison.'}
+    $versionProject=New-LFEngineVersion $root $query['id'] $data.version $data.engine
+    try{$library=Get-LFLibrary $root;$folder=$library.assignments|Where-Object project_id -eq $query['id']|Select-Object -First 1;if($folder){$null=Update-LFLibrary $root ([pscustomobject]@{version=$library.version;operation='move';project_ids=@($versionProject.id);folder_id=$folder.folder_id})}}catch{$versionProject|Add-Member NoteProperty avatar_version_folder_warning 'New comparison version is unfiled; you can move it from the lecture library.' -Force}
     Reply $stream 200 $versionProject
    }elseif($method -eq 'POST' -and $path -eq '/api/engine-settings'){
     Reply $stream 200 (Get-LFEngineSettings $root $query['id'])

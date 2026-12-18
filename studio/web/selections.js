@@ -154,7 +154,7 @@ async function loadAvatarPicker(){
 }
 $('refresh-avatar-looks').onclick=()=>action(loadAvatarPicker);
 $('avatar-picker').ontoggle=()=>{if($('avatar-picker').open)action(loadAvatarPicker);};
-let engineProject=null, engineSettings=null,engineLoading=null;
+let engineProject=null, engineSettings=null,engineLoading=null,engineComparisonBusy=false;
 async function loadEngineSettings(){
  if(!project||engineLoading===project.id)return;
  const id=project.id;engineLoading=id;let d;
@@ -171,7 +171,13 @@ async function loadEngineSettings(){
  const list=$('engine-overrides');list.replaceChildren();
  for(const slide of d.slides){const label=document.createElement('label');label.style.display='block';label.textContent='Slide '+slide.number+': '+slide.title+' ';const sel=document.createElement('select');sel.dataset.slide=slide.number;fill(sel,(d.settings.overrides||[]).find(o=>o.number===slide.number)?.engine,true);label.append(sel);list.append(label);}
  $('engine-save').disabled=d.locked;
- $('engine-status').textContent=d.locked?'Engine choices are locked for authorized production. Choose an avatar version to change them.':(d.catalog_status==='current'?'HeyGen-compatible engines: ':'Previously verified engines: ')+d.available.map(type=>avatarEngineLabel({type})).join(', ')+'. Costs update after saving.'+(d.catalog_status==='unavailable'?' Live compatibility check unavailable; try Refresh engine choices.':'')+(d.calibration?.length?' Review Avatar framing below before batching.':d.turbo_crop_calibrated?' Centered crop tested for VI Turbo; check other engines on one slide.':d.crop_calibrated===false?' This avatar has not been crop-calibrated; check a one-slide render before batching.':'');
+ const comparison=$('engine-comparison-select'),previous=comparison.value;
+ comparison.replaceChildren();for(const type of d.comparison_engines||[])comparison.add(new Option(avatarEngineLabel({type}),type));
+ if((d.comparison_engines||[]).includes(previous))comparison.value=previous;
+ else if((d.comparison_engines||[]).includes('avatar_iv'))comparison.value='avatar_iv';
+ $('engine-comparison').hidden=!d.locked||!(d.comparison_engines||[]).length;
+ $('engine-comparison-create').disabled=engineComparisonBusy;
+ $('engine-status').textContent=d.locked?'This recording is protected. Use Compare another engine to create a separate version with the same avatar.':(d.catalog_status==='current'?'HeyGen-compatible engines: ':'Previously verified engines: ')+d.available.map(type=>avatarEngineLabel({type})).join(', ')+'. Costs update after saving.'+(d.catalog_status==='unavailable'?' Live compatibility check unavailable; try Refresh engine choices.':'')+(d.calibration?.length?' Review Avatar framing below before batching.':d.turbo_crop_calibrated?' Centered crop tested for VI Turbo; check other engines on one slide.':d.crop_calibrated===false?' This avatar has not been crop-calibrated; check a one-slide render before batching.':'');
 }
 $('engine-picker').ontoggle=()=>{if($('engine-picker').open)action(loadEngineSettings);};
 $('engine-refresh').onclick=()=>action(loadEngineSettings);
@@ -180,4 +186,20 @@ $('engine-save').onclick=()=>action(async()=>{
  const id=project.id,settings={intro:$('engine-intro').value,body:$('engine-body').value,overrides:[...$('engine-overrides').querySelectorAll('select')].filter(s=>s.value).map(s=>({number:Number(s.dataset.slide),engine:s.value}))};
  await save();const p=await request('/api/engine-choice?id='+id,{version:project.version,settings});
  if(project?.id!==id)return;renderProject(p);await loadEngineSettings();await loadSelectionReview();message('Engine choices saved. Review the updated costs before authorizing.');
+});
+
+$('engine-comparison-create').onclick=()=>action(async()=>{
+ if(engineComparisonBusy||!project||engineProject!==project.id||!engineSettings?.locked)return;
+ const engine=$('engine-comparison-select').value,id=project.id;
+ if(!(engineSettings.comparison_engines||[]).includes(engine))throw Error('Choose a verified comparison engine.');
+ if(!confirm('Create a separate '+avatarEngineLabel({type:engine})+' comparison? The original recording and paid assets are preserved. No new generation is started.'))return;
+ engineComparisonBusy=true;$('engine-comparison-create').disabled=true;
+ try{
+  await save();if(project?.id!==id)return;
+  const p=await request('/api/engine-version?id='+id,{version:project.version,engine,confirm:true});
+  if(project?.id!==id)return;
+  await refresh();await openProject(p.id);if(typeof studioNavigate==='function')studioNavigate('avatars');
+  $('engine-picker').open=true;await loadEngineSettings();await loadSelectionReview();
+  message('Engine comparison created. Original lecture preserved; review the generation plan before authorizing.'+(p.avatar_version_folder_warning?' '+p.avatar_version_folder_warning:''));
+ }finally{engineComparisonBusy=false;$('engine-comparison-create').disabled=false;}
 });

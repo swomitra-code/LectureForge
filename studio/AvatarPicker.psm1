@@ -95,12 +95,17 @@ function Set-LFProjectAvatar($Root,$Id,[int]$Version,[string]$LookId){
 # New immutable production identity: preserve verified local narration, never copy
 # authorization, avatar jobs, receipts, or assembly state. Publish only after all
 # files are verified so the worker cannot see a partially constructed project.
-function New-LFAvatarVersionFromLook($Root,$Id,[int]$Version,$Look){
+function New-LFAvatarVersionFromLook($Root,$Id,[int]$Version,$Look,[string]$ComparisonEngine=''){
  Invoke-LFProjectLock $Root $Id {param($dir)
   $p=Read-LFProject $Root $Id
   if($p.version -ne $Version){throw 'Project changed in another window. Refresh before creating an avatar version.'}
   if(-not (Test-LFAvatarChoiceLocked $dir)){throw 'This lecture has no prior production. Choose the avatar directly instead.'}
-  if($p.preset.avatar.id -eq $Look.id){throw 'Choose a different avatar for the new version.'}
+  if($ComparisonEngine){
+   if($ComparisonEngine -notin @(Get-LFEngineOptions $p)){throw 'Choose an engine verified for this avatar.'}
+   $enabled=@($p.slides|Where-Object enabled)
+   if(!$enabled.Count){throw 'Include a slide before creating an engine comparison.'}
+   if(!@($enabled|Where-Object {(Get-LFAvatarEngine $_.number $p).type -ne $ComparisonEngine}).Count){throw 'The included slides already use this engine. Choose a different engine.'}
+  }elseif($p.preset.avatar.id -eq $Look.id){throw 'Choose a different avatar for the new version.'}
   $originalName=$p.name
   $sourceState=Read-LFNarrationFile $dir
   $newId=[guid]::NewGuid().ToString('N').Substring(0,12)
@@ -141,15 +146,28 @@ function New-LFAvatarVersionFromLook($Root,$Id,[int]$Version,$Look){
     if($r.PSObject.Properties.Name -contains 'takes_legacy'){$r.PSObject.Properties.Remove('takes_legacy')}
     $revisions+=$r
    }
-   Set-LFVerifiedAvatarOnProject $p $Look
-   $label=if($Look.display_name){[string]$Look.display_name}else{[string]$Look.name}
-   $suffix=' - Avatar '+$label
+   if($ComparisonEngine){
+    # Retain the exact avatar preset and visual placement; only vary the engine.
+    $p|Add-Member NoteProperty engine_selection ([pscustomobject]@{intro=$ComparisonEngine;body=$ComparisonEngine;overrides=@()}) -Force
+    $suffix=' - '+(Get-LFAvatarEngineLabel @{type=$ComparisonEngine})+' comparison'
+    $placement=Join-Path $dir 'placement.json'
+    if(Test-Path -LiteralPath $placement){
+     $placementCopy=Join-Path $stage 'placement.json'
+     [IO.File]::Copy($placement,$placementCopy,$false)
+     if((Get-FileHash -LiteralPath $placementCopy).Hash -ne (Get-FileHash -LiteralPath $placement).Hash){throw 'Copied avatar placement hash mismatch.'}
+    }
+   }else{
+    Set-LFVerifiedAvatarOnProject $p $Look
+    $label=if($Look.display_name){[string]$Look.display_name}else{[string]$Look.name}
+    $suffix=' - Avatar '+$label
+   }
    if($suffix.Length -gt 75){$suffix=$suffix.Substring(0,75)}
    if($originalName.Length+$suffix.Length -gt 120){$originalName=$originalName.Substring(0,120-$suffix.Length)}
    $p.id=$newId;$p.name=$originalName+$suffix;$p.version=1;$p.created_utc=[DateTime]::UtcNow.ToString('o')
    $p.recording=$null;$p.provider_calls=0;$p.stage='project setup'
    $p|Add-Member NoteProperty output_mode 'avatar' -Force
    $p|Add-Member NoteProperty avatar_version_of $Id -Force
+   if($ComparisonEngine){$p|Add-Member NoteProperty engine_comparison_of $Id -Force}
    Write-LFJson (Join-Path $stage 'narration.json') @{schema='lectureforge-narration-1';revisions=@($revisions);intent_revision=0}
    Write-LFJson (Join-Path $stage 'project.json') $p
    [IO.Directory]::Move($stage,$destination)
@@ -163,6 +181,10 @@ function New-LFAvatarVersion($Root,$Id,[int]$Version,[string]$LookId){
  $look=Resolve-LFPrivateAvatarLook $Root $LookId
  try{$groups=Get-LFPrivateAvatarGroupNames;$group=$groups[[string]$look.group_id];if($group -and $group -ne $look.name){$look.display_name=$group+' - '+$look.name}}catch{} # display metadata only
  New-LFAvatarVersionFromLook $Root $Id $Version $look
+}
+function New-LFEngineVersion($Root,$Id,[int]$Version,[string]$Engine){
+ if(!$Engine){throw 'Choose a comparison engine.'}
+ New-LFAvatarVersionFromLook $Root $Id $Version $null $Engine
 }
 function Get-LFEngineSettings($Root,$Id){
  $initial=Invoke-LFProjectLock $Root $Id {param($dir)
@@ -190,7 +212,9 @@ function Get-LFEngineSettings($Root,$Id){
   }elseif($look){$sync='changed'}
   $cfg=if($p.engine_selection){$p.engine_selection}else{@{intro='avatar_iv';body='avatar_iii';overrides=@()}}
   $calibrated=$p.preset.avatar.id -in @((Get-LFPreset).avatar.id,'3425dc336b42484f86f2cd3ff404a14c')
-  @{version=$p.version;locked=$locked;available=@(Get-LFEngineOptions $p);settings=$cfg;slides=@($p.slides|ForEach-Object {@{number=$_.number;title=$_.title}});catalog_status=$sync;calibration=@(if(Test-LFCalibrationEnabled $Root){foreach($e in Get-LFEngineOptions $p){Get-LFCalibration $Root $p.preset.avatar.id $e}});crop_calibrated=$calibrated;turbo_crop_calibrated=($p.preset.avatar.id -eq 'bc8b2a066d92486389f54c87560104e8')}
+  $available=@(Get-LFEngineOptions $p)
+  $comparisonEngines=@(if($locked){foreach($e in $available){if(@($p.slides|Where-Object {$_.enabled -and (Get-LFAvatarEngine $_.number $p).type -ne $e}).Count){$e}}})
+  @{version=$p.version;locked=$locked;available=$available;comparison_engines=$comparisonEngines;settings=$cfg;slides=@($p.slides|ForEach-Object {@{number=$_.number;title=$_.title}});catalog_status=$sync;calibration=@(if(Test-LFCalibrationEnabled $Root){foreach($e in Get-LFEngineOptions $p){Get-LFCalibration $Root $p.preset.avatar.id $e}});crop_calibrated=$calibrated;turbo_crop_calibrated=($p.preset.avatar.id -eq 'bc8b2a066d92486389f54c87560104e8')}
  }
 }
 function Set-LFEngineSettings($Root,$Id,[int]$Version,$Settings){
@@ -206,4 +230,4 @@ function Set-LFEngineSettings($Root,$Id,[int]$Version,$Settings){
   $p
  }
 }
-Export-ModuleMember -Function Get-LFPrivateAvatarLooks,Get-LFAvatarPicker,Set-LFProjectAvatar,New-LFAvatarVersion,Test-LFAvatarChoiceLocked,Get-LFEngineSettings,Set-LFEngineSettings
+Export-ModuleMember -Function Get-LFPrivateAvatarLooks,Get-LFAvatarPicker,Set-LFProjectAvatar,New-LFAvatarVersion,Test-LFAvatarChoiceLocked,Get-LFEngineSettings,Set-LFEngineSettings,New-LFEngineVersion
