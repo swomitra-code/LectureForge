@@ -22,7 +22,7 @@ try{
   if(-not $offlineQA -and -not $assemblyChild -and -not $child){
    $at=Start-LFAssemblyTask $root
    if($at){
-    $args='-NoProfile -ExecutionPolicy Bypass -File "'+(Join-Path $PSScriptRoot 'Invoke-Assembly.ps1')+'" -RuntimeRoot "'+$root+'" -Id '+$at.id+' -Attempt '+$at.attempt
+    $args='-NoProfile -STA -ExecutionPolicy Bypass -File "'+(Join-Path $PSScriptRoot 'Invoke-Assembly.ps1')+'" -RuntimeRoot "'+$root+'" -Id '+$at.id+' -Attempt '+$at.attempt
     $log=Join-Path (Get-LFProjectPath $root $at.id) ('r/'+$at.attempt+'/executor')
     $assemblyChild=Start-Process (Join-Path $PSHOME 'powershell.exe') -PassThru -RedirectStandardOutput ($log+'.log') -RedirectStandardError ($log+'.err') -ArgumentList $args
     Invoke-LFNarrationLock $root $at.id {param($d) $a=Read-LFAssembly $d;if($a.current.lease){$a.current.lease=@{pid=$assemblyChild.Id;started=$assemblyChild.StartTime.ToUniversalTime().Ticks.ToString()};Write-LFJson (Join-Path $d 'assembly.json') $a}}

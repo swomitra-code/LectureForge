@@ -4,6 +4,7 @@ Import-Module (Join-Path $PSScriptRoot 'Project.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Render.psm1')
 Import-Module (Join-Path $PSScriptRoot 'WhiteAvatar.psm1')
 Import-Module (Join-Path $PSScriptRoot 'NativeSlideValidation.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'PowerPointConnection.psm1')
 
 function Get-RecordingShapeInfo($Shape) {
     $item=[ordered]@{id=$Shape.Id;name=$Shape.Name;type=$Shape.Type;left=[math]::Round($Shape.Left,4);top=[math]::Round($Shape.Top,4);width=[math]::Round($Shape.Width,4);height=[math]::Round($Shape.Height,4);rotation=[math]::Round($Shape.Rotation,4);visible=$Shape.Visible;text='';children=@();table=@()}
@@ -279,13 +280,16 @@ function New-V2RecordingBatch {
  $map=@{};foreach($a in $Avatars){if($map.ContainsKey([int]$a.slide) -or $a.slide -lt 1 -or $a.slide -gt $info.slide_count){throw 'Duplicate or invalid avatar slide.'};if((Get-V2Asset $a.path).sha256 -ne $a.sha256){throw "Slide $($a.slide) avatar hash mismatch."};$map[[int]$a.slide]=$a}
  [IO.File]::Copy($sourceAsset.path,$outputPath,$false)
  if((Get-V2Asset $outputPath).sha256 -ne $SourceSha256){throw 'Derivative copy hash mismatch.'}
- $app=$null;$deck=$null;$wasRunning=@(Get-Process POWERPNT -ErrorAction SilentlyContinue).Count -gt 0
+ $app=$null;$deck=$null;$ownsApp=$false
  $report=[ordered]@{source_sha256_before=$SourceSha256;source_sha256_after=$null;slide_count=$info.slide_count;mode=$Mode;avatar_count=$(if($Mode -eq 'avatar'){$Avatars.Count}else{0});audio_count=$(if($Mode -eq 'voice'){$Avatars.Count}else{0});slides=@();save_calls=0;reopened=$false;passed=$false;provider_calls=0}
  $signatures=@{};$nativeSnapshots=@{};$renders=@{};$stage='Opening PowerPoint';$number=0
  try{
   for($n=1;$n -le $info.slide_count;$n++){$nativeSnapshots[$n]=Get-LFNativeSlideSnapshot $Source $n}
   & $Progress $stage 0
-  $app=New-Object -ComObject PowerPoint.Application
+  $connection=Connect-LFPowerPoint -Progress $Progress
+  $app=$connection.application;$ownsApp=$connection.owned
+  $report.powerpoint_connection=@{mode=$connection.mode;attempts=$connection.attempts;owned=$ownsApp}
+  $stage='Opening working deck';& $Progress $stage 0
   $deck=$app.Presentations.Open($outputPath,$false,$false,$false)
   for($n=1;$n -le $deck.Slides.Count;$n++){
    $number=$n;$slide=$deck.Slides.Item($n);$signatures[$n]=Get-RecordingSlideSignature $slide
@@ -363,10 +367,14 @@ function New-V2RecordingBatch {
   $report.source_sha256_after=(Get-V2Asset $Source).sha256
   if($report.source_sha256_after -ne $SourceSha256){throw 'CANONICAL SOURCE HASH CHANGED'}
   $report.output_sha256=(Get-V2Asset $outputPath).sha256;$report.passed=$true
- }catch{$report.error="Stage $stage, Slide $number : $($_.Exception.Message)";$report.error_location=$_.ScriptStackTrace;throw $report.error}
+ }catch{
+  $friendly=Format-LFPowerPointFailure $_
+  $report.error="Stage $stage, Slide $number : $(if($friendly){$friendly}else{$_.Exception.Message})"
+  $report.error_location=$_.ScriptStackTrace;throw $report.error
+ }
  finally{
   if($deck){try{$deck.Saved=-1;$deck.Close()}catch{}}
-  if($app -and -not $wasRunning){try{if($app.Presentations.Count -eq 0){$app.Quit()}}catch{}}
+  if($app -and $ownsApp){try{if($app.Presentations.Count -eq 0){$app.Quit()}}catch{}}
   foreach($com in @($deck,$app)){if($null -ne $com){[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($com)}}
   $report.source_sha256_after=(Get-V2Asset $Source).sha256;Write-V2Json (Join-Path $ev 'validation.json') $report
   [GC]::Collect();[GC]::WaitForPendingFinalizers()
