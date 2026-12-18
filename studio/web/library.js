@@ -19,7 +19,7 @@ function libraryOptions(select,selected=''){
  add('Unfiled','');function walk(parent,depth){for(const f of libraryChildFolders(parent)){add('  '.repeat(depth)+libraryPath(f.id),f.id);walk(f.id,depth+1);}}walk('',0);
  select.value=libraryFolder(selected)?selected:'';
 }
-function libraryUpdateActions(){const n=librarySelected.size;$('library-selected-count').textContent=n+' selected';$('library-move-selected').disabled=!n||libraryBusy;}
+function libraryUpdateActions(){const n=librarySelected.size;$('library-selected-count').textContent=n+' selected';$('library-move-selected').disabled=!n||libraryBusy;$('library-trash-selected').disabled=n!==1||libraryBusy;}
 function studioRenderLibrary(){
  const term=$('lecture-search').value.trim().toLowerCase(),format=$('lecture-format-filter').value,sort=$('lecture-sort').value;
  const global=!!term||libraryView==='all',current=libraryFolder(libraryView),root=libraryView==='';
@@ -80,6 +80,22 @@ $('library-all').onclick=()=>libraryGo('all');$('library-unfiled').onclick=()=>l
 $('library-new-folder').onclick=()=>libraryDialog('New folder','Create a folder inside '+(libraryPath(libraryView)||'your lecture library')+'.',{operation:'create',parent:libraryFolder(libraryView)?.id||''});
 $('library-rename-folder').onclick=()=>{const f=libraryFolder(libraryView);if(f)libraryDialog('Rename folder','The lectures inside stay unchanged.',{operation:'rename',id:f.id,name:f.name});};
 $('library-delete-folder').onclick=()=>{const f=libraryFolder(libraryView);if(f)libraryDialog('Delete empty folder','Only the empty folder will be removed.',{operation:'delete',id:f.id});};
+async function libraryLoadTrash(){
+ const d=await request('/api/trash'),list=$('library-trash-list');list.replaceChildren();
+ for(const p of d.lectures){const row=document.createElement('div');row.className='readiness-row';const label=document.createElement('span');label.textContent=p.name+' ('+p.slides+' slides)';const restore=libraryButton('Restore',()=>action(async()=>{
+  if(!window.confirm('Restore '+p.name+' to the lecture library?'))return;
+  restore.disabled=true;try{await request('/api/trash',{operation:'restore',id:p.id,confirm:true});await refresh();await libraryLoadTrash();message('Lecture restored.');}finally{restore.disabled=false;}
+ }));row.append(label,restore);list.append(row);}
+ if(!d.lectures.length)list.textContent='Trash is empty.';
+}
+$('library-trash').ontoggle=()=>{if($('library-trash').open)action(libraryLoadTrash);};
+$('library-trash-selected').onclick=()=>action(async()=>{
+ if(librarySelected.size!==1||libraryBusy)return;
+ const id=[...librarySelected][0],p=projects.find(x=>x.id===id);if(!p)return;
+ if(!window.confirm('Move "'+p.name+'" and its local project files to Trash? Other lectures and exported PowerPoint files outside this project stay unchanged. You can restore this lecture later.'))return;
+ libraryBusy=true;libraryUpdateActions();
+ try{await request('/api/trash',{operation:'trash',id,confirm:true});librarySelected.clear();await refresh();if($('library-trash').open)await libraryLoadTrash();message('Lecture moved to Trash.');}finally{libraryBusy=false;libraryUpdateActions();}
+});
 $('library-organize').onclick=()=>{libraryOrganizing=!libraryOrganizing;librarySelected.clear();studioRenderLibrary();};
 $('library-select-all').onclick=()=>{const ids=[...$('project-list').querySelectorAll('[data-lecture-id]')].map(b=>b.dataset.lectureId);const all=ids.every(id=>librarySelected.has(id));librarySelected=new Set(all?[]:ids);studioRenderLibrary();};
 $('library-move-selected').onclick=()=>{if(librarySelected.size)libraryDialog('Move '+librarySelected.size+' '+(librarySelected.size===1?'lecture':'lectures'),'Choose a destination. Only the library organization changes.',{operation:'move',project_ids:[...librarySelected],current:libraryFolder(libraryView)?.id||''});};

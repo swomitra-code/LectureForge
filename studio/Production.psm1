@@ -8,6 +8,12 @@ function Get-LFRoot([string]$Root) {
  if($p.Length -gt 100){throw 'Choose a shorter local runtime root (100 characters maximum).'}
  $p
 }
+# Serialize project-directory moves with the worker's scheduling pass.
+function New-LFTrashGate([string]$Root){
+ $hash=[Security.Cryptography.SHA256]::Create()
+ try{$key=([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes((Get-LFRoot $Root).ToLowerInvariant())))).Replace('-','').Substring(0,24)}finally{$hash.Dispose()}
+ [Threading.Mutex]::new($false,('Local\LF-Trash-'+$key))
+}
 function Write-LFJson([string]$Path,$Value){
  $tmp=$Path+'.tmp';$json=ConvertTo-Json -InputObject $Value -Depth 30
  [IO.File]::WriteAllText($tmp,$json,[Text.UTF8Encoding]::new($false))
@@ -166,4 +172,4 @@ function Get-LFProjects([string]$Root){
  $dir=Join-Path (Get-LFRoot $Root) 'Projects'
  if(Test-Path $dir){foreach($f in Get-ChildItem -LiteralPath $dir -Directory){if($f.Name -match '^[a-f0-9]{12}$' -and (Test-Path (Join-Path $f.FullName 'project.json'))){$p=Get-Content -Encoding UTF8 -Raw (Join-Path $f.FullName 'project.json')|ConvertFrom-Json;[pscustomobject]@{id=$p.id;name=$p.name;slides=$p.source.slide_count;modified_utc=(Get-Item -LiteralPath (Join-Path $f.FullName 'project.json')).LastWriteTimeUtc.ToString('o');output_mode=if($p.PSObject.Properties.Name -contains 'output_mode'){$p.output_mode}else{$null}}}}}
 }
-Export-ModuleMember -Function Read-LFSharedJson,Get-LFRoot,Write-LFJson,Get-LFProjectPath,Read-LFProject,Get-LFPreset,New-LFProject,Update-LFProject,Get-LFProjects,Set-LFProjectOutputMode,ConvertFrom-LFScripts,Invoke-LFProjectLock,Restore-LFSourceTransaction
+Export-ModuleMember -Function New-LFTrashGate,Read-LFSharedJson,Get-LFRoot,Write-LFJson,Get-LFProjectPath,Read-LFProject,Get-LFPreset,New-LFProject,Update-LFProject,Get-LFProjects,Set-LFProjectOutputMode,ConvertFrom-LFScripts,Invoke-LFProjectLock,Restore-LFSourceTransaction

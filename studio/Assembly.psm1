@@ -76,6 +76,8 @@ function Get-LFAssemblyInputs($Root,$Id,$Dir,[string]$Mode='avatar'){
  foreach($s in $selection.snapshot.slides){
   try{
    if($s.status -ne 'narration selected'){throw $s.status}
+   $latest=@(foreach($jid in $queue.jobs){$job=Read-LFAvatarJob $Dir $jid;if($job.slide -eq $s.number){$job}})|Select-Object -Last 1
+   if($latest.stage -eq 'In Trash'){throw 'avatar video is in Trash; restore it in Production before assembling'}
    $matches=@(foreach($jid in $queue.jobs){$j=Read-LFAvatarJob $Dir $jid;if($j.slide -eq $s.number -and $j.stage -eq 'Avatar Ready' -and -not $j.error -and -not $j.lease -and $j.validation.passed){$j}})
    if(-not $matches.Count){throw 'avatar not ready or unresolved exception'};$j=$matches[-1]
    $approval=Assert-LFAvatarArtifactAuthorization $Dir $j

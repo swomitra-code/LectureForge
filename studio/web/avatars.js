@@ -11,6 +11,17 @@ function avatarSubmissionRetryButton(id,authorization,jobs,label){
  });
  return button;
 }
+function videoTrashButton(id,j){
+ const b=document.createElement('button');b.type='button';b.className='secondary';
+ const restore=j.stage==='In Trash';b.textContent=restore?'Restore video':'Move video to Trash';
+ b.onclick=()=>action(async()=>{
+  if(project?.id!==id)return;
+  const warning=restore?'Restore this generated video?':'Move local generated video for Slide '+j.slide+' to Trash? Narration, source slides and previously exported PowerPoints stay unchanged. Restore it before assembling this slide again.';
+  if(!window.confirm(warning))return;
+  b.disabled=true;try{await request('/api/video-trash?id='+id,{operation:restore?'restore':'trash',job:j.id,confirm:true});avatarRowsSignature='';await loadAvatarStatus();message(restore?'Video restored.':'Video moved to Trash. No HeyGen request was made.');}finally{b.disabled=false;}
+ });
+ return b;
+}
 async function loadAvatarStatus(){
  if(!project||stopped||avatarBusy||(document.activeElement&&$('avatar-jobs').contains(document.activeElement)&&document.activeElement.tagName==='INPUT'))return;avatarBusy=true;const id=project.id;
  try{
@@ -69,8 +80,11 @@ async function loadAvatarStatus(){
     for(const [kind,text] of actions){const b=document.createElement('button');b.className='secondary';b.textContent=text;b.onclick=()=>action(async()=>{if(kind==='replacement'||kind==='reauthorize'){$('replacement-purpose').textContent='This authorizes one paid generation for the selection shown. Authorization does not submit a HeyGen job. Choose Generate Authorized Selection afterward to start.';replacementSummary=await request('/api/avatar-'+kind+'?id='+id+'&job='+j.id);replacementSummary.project_id=id;replacementSummary.endpoint=kind;$('confirm-replacement').disabled=avatarEngineLabel(replacementSummary.engine)==='Unknown'||!avatarCostKnown(replacementSummary.cost_estimate);$('confirm-replacement').textContent=kind==='replacement'?'Authorize Replacement Generation':'Reauthorize Current Selection';const preset=replacementSummary.avatar_preset?.avatar;$('replacement-summary').textContent=`Slide ${replacementSummary.slide} — ${replacementSummary.title} · Take ${replacementSummary.selected_take} · Avatar ${preset?.name||preset?.id} | Recorded job engine: ${(j.recorded_engine?avatarEngineLabel(j.recorded_engine):'Unknown (legacy)')} | Replacement engine: ${avatarCostLabel(replacementSummary)} · ${replacementSummary.expected_new_provider_jobs} NEW HeyGen job · ${replacementSummary.reusable_avatars} reused · PAID generation authorization only - use Generate Authorized Selection afterward`;$('replacement-confirmation').hidden=false;$('replacement-confirmation').scrollIntoView({block:'start'});return;}const body={job:j.id,action:kind};await request('/api/avatar-retry?id='+project.id,body);await loadAvatarStatus();});row.append(b);}
    }
    if(j.stage==='Avatar Ready'&&j.calibration?.status==='preview ready'){const review=document.createElement('button');review.type='button';review.textContent='Review avatar framing';review.onclick=()=>action(async()=>{await loadSelectionReview();studioNavigate('avatars');$('avatar-framing')?.scrollIntoView({block:'start'});});row.append(review);}
+   if(j.stage==='In Trash'||(['Avatar Ready','Exception'].includes(j.stage)&&(j.raw_path||j.output_path)&&!j.lease&&(!j.submission_intent||j.provider_terminal)))row.append(videoTrashButton(id,j));
    if(typeof studioFinalizeJob==='function')studioFinalizeJob(row,j);$('avatar-jobs').append(row);
   }
+  const historical=(d.historical_jobs||[]).filter(j=>j.stage==='In Trash'||(['Avatar Ready','Exception'].includes(j.stage)&&(j.raw_path||j.output_path)&&!j.lease&&(!j.submission_intent||j.provider_terminal)));
+  if(historical.length){const section=document.createElement('details'),label=document.createElement('summary');label.textContent='Historical videos ('+historical.length+')';section.append(label);for(const j of historical){const row=document.createElement('div'),name=document.createElement('span');row.className='readiness-row';name.textContent='Slide '+j.slide+' - '+j.stage+' - '+avatarEngineLabel(j.recorded_engine||j.engine);row.append(name,videoTrashButton(id,j));section.append(row);}$('avatar-jobs').append(section);}
  }catch(e){message(e.message,true);}finally{avatarBusy=false;}
 }
 $('pause-avatars').onclick=()=>action(async()=>{if(!avatarState||offlineQA)return;const id=project.id,paused=!avatarState.paused;await request('/api/avatar-pause?id='+id,{paused});await loadAvatarStatus();if(project?.id===id)message(paused?'Queue paused. Already submitted jobs continue.':'Queue resumed.');});

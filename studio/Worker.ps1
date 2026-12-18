@@ -10,9 +10,14 @@ $offlineQA=Test-Path (Join-Path $root 'offline-qa.json');if($offlineQA){Remove-I
 $stop=Join-Path $root "$Instance.stop"
 $heartbeat=Join-Path $root "$Instance.worker.json"
 $avatarChildren=@()
+$trashGate=New-LFTrashGate $root
 $child=$null;$task=$null
 try{
  while(-not (Test-Path -LiteralPath $stop)){
+  $held=$false
+  try{
+   try{$held=$trashGate.WaitOne(15000)}catch [Threading.AbandonedMutexException]{$held=$true}
+   if(!$held){Start-Sleep -Milliseconds 300;continue}
   $runtime=Join-Path $root 'runtime.json'
   if(Test-Path $runtime){
    $owner=Read-LFSharedJson $runtime
@@ -70,9 +75,11 @@ try{
    }
   }
   Write-LFJson $heartbeat @{instance=$Instance;pid=$PID;stage=if($child -or $assemblyChild -or $avatarChildren.Count){'working'}else{'idle'};milestone='E';max_concurrent_videos=(Get-LFAvatarConcurrency $root);avatar_executors=$avatarChildren.Count;provider_actions_enabled=(-not $offlineQA);utc=[DateTime]::UtcNow.ToString('o')}
+  }finally{if($held){$trashGate.ReleaseMutex()}}
   Start-Sleep -Milliseconds 500
  }
 }finally{
+ $trashGate.Dispose()
  # Finish the one authorized in-flight request; never kill or repeat a paid request on clean stop.
  if($child){$child.WaitForExit()}
  if($assemblyChild){$assemblyChild.WaitForExit()}

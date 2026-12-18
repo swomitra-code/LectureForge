@@ -435,7 +435,7 @@ function Get-LFAvatarTasksCore($Root,$Owner,[int]$Capacity,[int]$Limit){
    $q=Read-LFAvatarQueue $dir;if($q.paused){return};$c=$null
    foreach($jid in $q.jobs){
     $j=Read-LFAvatarJob $dir $jid
-    if($j.stage -in @('Avatar Ready','Exception')){continue}
+    if($j.stage -in @('Avatar Ready','Exception','In Trash')){continue}
     if($j.lease){
      $alive=$false;if($j.lease.pid){$proc=Get-Process -Id $j.lease.pid -ErrorAction SilentlyContinue;$alive=$proc -and $proc.StartTime.ToUniversalTime().Ticks.ToString() -eq $j.lease.started}
      if($alive){continue}
