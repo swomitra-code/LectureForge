@@ -86,7 +86,7 @@ try{
    $stream.ReadTimeout=15000
    $body=New-Object byte[] ([int]$size);$read=0
    while($read -lt $size){$got=$stream.Read($body,$read,[int]$size-$read);if($got -le 0){throw 'Incomplete upload.'};$read+=$got}
-   if($offlineQA -and $method -eq 'POST' -and $path -notin @('/api/source-choose','/api/new-source','/api/new','/api/save','/api/workflow-mode','/api/library-folders','/api/thumbnails','/api/source-compare','/api/source-reload','/api/source-folder','/api/folder','/api/selection-review','/api/selection-change','/api/narration-select','/api/narration-restore','/api/engine-settings','/api/engine-choice','/api/engine-version','/api/assembly-placement','/api/output-choose','/api/output-preferences','/api/avatar-calibration-approve','/api/stop')){throw 'Offline QA: paid media generation, provider access, and final assembly are disabled. Use the production Studio for those operations.'}
+   if($offlineQA -and $method -eq 'POST' -and $path -notin @('/api/source-choose','/api/new-source','/api/new','/api/save','/api/workflow-mode','/api/library-folders','/api/thumbnails','/api/source-compare','/api/source-reload','/api/source-folder','/api/folder','/api/selection-review','/api/selection-change','/api/narration-select','/api/narration-restore','/api/engine-settings','/api/engine-choice','/api/engine-version','/api/assembly-placement','/api/output-choose','/api/output-preferences','/api/avatar-preferences','/api/avatar-calibration-approve','/api/stop')){throw 'Offline QA: paid media generation, provider access, and final assembly are disabled. Use the production Studio for those operations.'}
    if($method -eq 'GET' -and $path -eq '/api/health'){
     $beatFile=Join-Path $root "$Instance.worker.json"
     $beat=if(Test-Path $beatFile){Read-WorkerHeartbeat $beatFile}else{[pscustomobject]@{stage='starting';utc=[DateTime]::UtcNow.ToString('o')}}
@@ -231,6 +231,11 @@ try{
     $t=@($r.takes|Where-Object number -eq $n)|Select-Object -First 1;if(-not (Test-LFTake $dir $t)){throw 'Narration media hash mismatch or take unavailable.'}
     $file=Resolve-LFNarrationAsset $dir $t.asset.path
     Send-Audio $stream $file $headers['range']
+   }elseif($method -eq 'GET' -and $path -eq '/api/avatar-preferences'){
+    Reply $stream 200 (Get-LFAvatarPreferences $root)
+   }elseif($method -eq 'POST' -and $path -eq '/api/avatar-preferences'){
+    $data=[Text.Encoding]::UTF8.GetString($body)|ConvertFrom-Json
+    Reply $stream 200 (Update-LFAvatarPreferences $root $data)
    }elseif($method -eq 'POST' -and $path -eq '/api/avatar-looks'){
     Reply $stream 200 (Get-LFAvatarPicker $root $query['id'])
    }elseif($method -eq 'POST' -and $path -eq '/api/avatar-choice'){

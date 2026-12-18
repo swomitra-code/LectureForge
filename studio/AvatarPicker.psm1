@@ -49,6 +49,40 @@ function Test-LFAvatarChoiceLocked($Dir){
  if(Test-Path (Join-Path $Dir 'assembly.json')){return $true}
  return $false
 }
+# Favorites belong to this runtime/profile, not to a provider account or a lecture.
+function Get-LFAvatarPreferences($Root){
+ $path=Join-Path (Get-LFRoot $Root) 'avatar-preferences.json'
+ if(!(Test-Path -LiteralPath $path)){return @{schema='lectureforge-avatar-preferences-1';favorites=@();filter='all'}}
+ $state=Read-LFSharedJson $path
+ if($state.schema -ne 'lectureforge-avatar-preferences-1' -or $state.filter -notin 'all','favorites' -or @($state.favorites).Count -gt 1000 -or @($state.favorites|Where-Object {$_ -notmatch '^[a-fA-F0-9]{32}$'}).Count){throw 'Avatar preferences are invalid. No avatar settings were changed.'}
+ @{schema=$state.schema;favorites=@($state.favorites|ForEach-Object {$_.ToLowerInvariant()}|Select-Object -Unique);filter=$state.filter}
+}
+function Update-LFAvatarPreferences($Root,$Update){
+ $root=Get-LFRoot $Root
+ $sha=[Security.Cryptography.SHA256]::Create()
+ try{$hash=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant())))).Replace('-','').Substring(0,24)}finally{$sha.Dispose()}
+ $mutex=[Threading.Mutex]::new($false,('Local\LF-AvatarPrefs-'+$hash));$held=$false
+ try{
+  try{$held=$mutex.WaitOne(10000)}catch [Threading.AbandonedMutexException]{$held=$true}
+  if(!$held){throw 'Avatar favorites are busy. Try again.'}
+  $s=Get-LFAvatarPreferences $root
+  switch([string]$Update.operation){
+   'favorite'{
+    $id=[string]$Update.look_id
+    if($id -notmatch '^[a-fA-F0-9]{32}$' -or $Update.favorite -isnot [bool]){throw 'Choose a valid avatar look and favorite state.'}
+    $id=$id.ToLowerInvariant()
+    $s.favorites=@($s.favorites|Where-Object {$_ -ne $id})
+    if($Update.favorite){$s.favorites+=,$id}
+    if($s.favorites.Count -gt 1000){throw 'Avatar favorites limit reached.'}
+   }
+   'filter'{if($Update.filter -notin 'all','favorites'){throw 'Choose All avatars or Favorites only.'};$s.filter=[string]$Update.filter}
+   default{throw 'Unknown avatar preference action.'}
+  }
+  [void][IO.Directory]::CreateDirectory($root)
+  Write-LFJson (Join-Path $root 'avatar-preferences.json') $s
+  $s
+ }finally{if($held){$mutex.ReleaseMutex()};$mutex.Dispose()}
+}
 function Get-LFAvatarPicker($Root,$Id){
  $looks=@(Get-LFPrivateAvatarLooks $Root)
  $groupNamesSynced=$true
@@ -56,7 +90,7 @@ function Get-LFAvatarPicker($Root,$Id){
  Invoke-LFProjectLock $Root $Id {param($dir)
   $p=Read-LFProject $Root $Id
   if(Test-LFCalibrationEnabled $Root){foreach($look in $looks){$look.calibration=@(foreach($e in $look.engines){Get-LFCalibration $Root $look.id $e})}}
-  @{looks=$looks;group_names_synced=$groupNamesSynced;selected_id=$p.preset.avatar.id;selected_name=$p.preset.avatar.name;locked=(Test-LFAvatarChoiceLocked $dir);version=$p.version}
+  @{looks=$looks;preferences=(Get-LFAvatarPreferences $Root);group_names_synced=$groupNamesSynced;selected_id=$p.preset.avatar.id;selected_name=$p.preset.avatar.name;locked=(Test-LFAvatarChoiceLocked $dir);version=$p.version}
  }
 }
 function Set-LFVerifiedAvatarOnProject($Project,$Look){
@@ -230,4 +264,4 @@ function Set-LFEngineSettings($Root,$Id,[int]$Version,$Settings){
   $p
  }
 }
-Export-ModuleMember -Function Get-LFPrivateAvatarLooks,Get-LFAvatarPicker,Set-LFProjectAvatar,New-LFAvatarVersion,Test-LFAvatarChoiceLocked,Get-LFEngineSettings,Set-LFEngineSettings,New-LFEngineVersion
+Export-ModuleMember -Function Get-LFPrivateAvatarLooks,Get-LFAvatarPreferences,Update-LFAvatarPreferences,Get-LFAvatarPicker,Set-LFProjectAvatar,New-LFAvatarVersion,Test-LFAvatarChoiceLocked,Get-LFEngineSettings,Set-LFEngineSettings,New-LFEngineVersion

@@ -112,17 +112,35 @@ setInterval(async()=>{
  selectionPolling=true;try{await loadSelectionReview();}catch(e){$('summary-warning').textContent=e.message;$('authorize-preview').disabled=true;$('confirm-avatars').disabled=true;}finally{selectionPolling=false;}
 },5000);
 
-let avatarPickerProject=null,avatarPickerBusy=false;
+let avatarPickerProject=null,avatarPickerBusy=false,avatarPickerData=null,avatarPreferenceBusy=false;
 const avatarLiveNames=new Map();
 function avatarDisplayName(avatar){return avatarLiveNames.get(avatar?.id)||avatar?.name||'Unknown avatar';}
 function avatarCatalogLabel(look){return look.group_name&&look.group_name.toLowerCase()!==look.name.toLowerCase()?`${look.group_name} · ${look.name}`:look.name;}
+async function saveAvatarPreference(update){
+ if(avatarPreferenceBusy||!avatarPickerData||avatarPickerProject!==project?.id)return;
+ const data=avatarPickerData,id=avatarPickerProject;avatarPreferenceBusy=true;renderAvatarPicker(data);
+ try{
+  const preferences=await request('/api/avatar-preferences',update);
+  if(project?.id===id&&avatarPickerData===data){data.preferences=preferences;}
+ }finally{avatarPreferenceBusy=false;if(avatarPickerData&&avatarPickerProject===project?.id)renderAvatarPicker(avatarPickerData);}
+}
 function renderAvatarPicker(data){
+ avatarPickerData=data;
  const box=$('avatar-look-list');box.replaceChildren();
+ const prefs=data.preferences||{favorites:[],filter:'all'};
+ const favorites=new Set((prefs.favorites||[]).map(id=>String(id).toLowerCase()));
+ const chosen=look=>favorites.has(String(look.id).toLowerCase());
+ const filtered=prefs.filter==='favorites';
+ const visible=data.looks.filter(look=>!filtered||chosen(look)||look.id===data.selected_id);
+ const filter=$('avatar-view-filter');
+ filter.value=filtered?'favorites':'all';filter.disabled=avatarPreferenceBusy;
+ $('refresh-avatar-looks').disabled=avatarPreferenceBusy;
+ $('avatar-favorite-summary').textContent=visible.length+' of '+data.looks.length+' avatars shown'+(filtered?' (current selection stays visible).':'. Star a look to add it to Favorites.');
  avatarLiveNames.clear();for(const look of data.looks)avatarLiveNames.set(look.id,avatarCatalogLabel(look));
  const current=data.looks.find(look=>look.id===data.selected_id);
  $('avatar-look-status').textContent=(data.locked?'This recording is protected. Choose another avatar to create a new version with the same slides and verified narration. No generation is started.':'Choose one look for all slides in this lecture. No credits are used by choosing.')+(current&&avatarCatalogLabel(current)!==data.selected_name?' Current HeyGen label: '+avatarCatalogLabel(current)+' (saved production label: '+data.selected_name+').':'')+(data.group_names_synced===false?' Avatar group names could not be refreshed; showing look names.':'');
  if(typeof studioText==='function'&&current)studioText('studio-avatar-name','Selected avatar: '+avatarCatalogLabel(current));
- for(const look of data.looks){
+ for(const look of visible){
   const b=document.createElement('button');b.type='button';b.className='secondary avatar-look-card';b.setAttribute('aria-pressed',String(look.id===data.selected_id));
   b.disabled=!look.selectable||look.id===data.selected_id;
   if(look.preview){const image=document.createElement('img');image.src=look.preview;image.alt='';image.referrerPolicy='no-referrer';image.loading='lazy';image.onerror=()=>image.remove();b.append(image);}
@@ -134,13 +152,20 @@ function renderAvatarPicker(data){
    avatarPickerBusy=true;
    try{const id=project.id;await save();if(project?.id!==id)return;b.disabled=true;const p=await request((data.locked?'/api/avatar-version':'/api/avatar-choice')+'?id='+id,{version:project.version,look_id:look.id,confirm:true});if(project?.id!==id)return;if(data.locked){await refresh();await openProject(p.id);if(typeof studioNavigate==='function')studioNavigate('avatars');message('New avatar version created. Original lecture preserved; review included slides and paid generation plan before authorizing.'+(p.avatar_version_folder_warning?' '+p.avatar_version_folder_warning:''));}else{renderProject(p);message('Avatar selected. Review the production summary before authorizing generation.');}await loadAvatarPicker();if($('engine-picker').open)await loadEngineSettings();}
    finally{avatarPickerBusy=false;if(b.isConnected)b.disabled=!look.selectable||look.id===data.selected_id;}
-  });box.append(b);
+  });
+  const tile=document.createElement('div');tile.className='avatar-look-tile';tile.setAttribute('data-preview',String(!!look.preview));tile.setAttribute('data-look-id',look.id);tile.append(b);
+  const star=document.createElement('button');star.type='button';star.className='avatar-favorite';star.textContent=chosen(look)?'\u2605':'\u2606';star.disabled=avatarPreferenceBusy;
+  const label=(chosen(look)?'Remove from favorites: ':'Add to favorites: ')+avatarCatalogLabel(look);
+  star.title=label;star.setAttribute('aria-label',label);star.setAttribute('aria-pressed',String(chosen(look)));
+  star.onclick=()=>action(()=>saveAvatarPreference({operation:'favorite',look_id:look.id,favorite:!chosen(look)}));
+  tile.append(star);box.append(tile);
  }
  if(!data.looks.length)box.textContent='No private avatar looks were returned by HeyGen.';
- const previewLooks=data.looks.filter(l=>l.calibration?.some(c=>c.sha256));
+ else if(!visible.length)box.textContent='No favorites yet. Choose All avatars and star the looks you want to keep.';
+ const previewLooks=visible.filter(l=>l.calibration?.some(c=>c.sha256));
  let previews=$('avatar-calibration-library');
  if(previewLooks.length&&!previews){previews=document.createElement('details');previews.id='avatar-calibration-library';box.after(previews);}
- if(previews){previews.replaceChildren();if(previewLooks.length){const heading=document.createElement('summary');heading.textContent='Saved previews for all avatars';previews.append(heading);}
+ if(previews){previews.hidden=!previewLooks.length;previews.replaceChildren();if(previewLooks.length){const heading=document.createElement('summary');heading.textContent=filtered?'Saved previews for visible avatars':'Saved previews for all avatars';previews.append(heading);}
   for(const look of previewLooks){const details=document.createElement('details'),label=document.createElement('summary'),body=document.createElement('div');label.textContent=avatarCatalogLabel(look);details.append(label,body);renderCalibrationControls(body,look.calibration.filter(c=>c.sha256),async()=>{await loadAvatarPicker();if($('engine-picker').open)await loadEngineSettings();await loadSelectionReview();});previews.append(details);}
  }
 }
@@ -148,10 +173,12 @@ async function loadAvatarPicker(){
  if(!project)return;
  if(offlineQA){$('avatar-look-status').textContent='Avatar provider access is disabled in QA. Existing saved avatar settings are unchanged.';return;}
  const id=project.id;avatarPickerProject=id;
+ avatarPickerData=null;$('avatar-view-filter').disabled=true;$('avatar-favorite-summary').textContent='';
  $('avatar-look-status').textContent='Loading private HeyGen looks...';
  try{const d=await request('/api/avatar-looks?id='+id,{});if(project?.id!==id)return;renderAvatarPicker(d);}
  catch(e){if(project?.id===id){$('avatar-look-status').textContent=e.message;$('avatar-look-list').replaceChildren();}}
 }
+$('avatar-view-filter').onchange=()=>action(()=>saveAvatarPreference({operation:'filter',filter:$('avatar-view-filter').value}));
 $('refresh-avatar-looks').onclick=()=>action(loadAvatarPicker);
 $('avatar-picker').ontoggle=()=>{if($('avatar-picker').open)action(loadAvatarPicker);};
 let engineProject=null, engineSettings=null,engineLoading=null,engineComparisonBusy=false;
