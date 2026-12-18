@@ -24,7 +24,13 @@ function Get-LFCalibrationPlan($Root,$Snapshot){
   $record=Get-LFCalibration $Root $look $group.Name
   @{engine=$group.Name;status=$record.status;count=$group.Count;blocked=($record.status -notin @('calibrated','legacy calibrated') -and $group.Count -gt 1)}
  })
- @{enabled=$true;items=$items;blocked=(@($items|Where-Object blocked).Count -gt 0)}
+ # Display all engines actually used in this lecture, including already-produced
+ # slides. Keep the existing new-job authorization gate unchanged.
+ $display=@(foreach($group in @($Snapshot.slides|Where-Object {$_.engine.type -in @('avatar_iii','avatar_iv','avatar_v','heygen-avatar-6-turbo','heygen-avatar-6')}|Group-Object {$_.engine.type})){
+  $record=Get-LFCalibration $Root $look $group.Name
+  @{look=$look;engine=$group.Name;status=$record.status;sha256=$record.sha256;slide_count=$group.Count;new_count=@($group.Group|Where-Object new_jobs -eq 1).Count}
+ })
+ @{enabled=$true;items=$items;display=$display;blocked=(@($items|Where-Object blocked).Count -gt 0)}
 }
 function Assert-LFCalibrationPlan($Root,$Snapshot){
  $plan=Get-LFCalibrationPlan $Root $Snapshot

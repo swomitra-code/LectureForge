@@ -137,5 +137,14 @@ async function savePlacement(reset){
 }
 $('placement-save').onclick=()=>action(()=>savePlacement(false));$('placement-reset').onclick=()=>action(()=>savePlacement(true));
 $('open-recording').onclick=()=>action(()=>request('/api/recording-open?id='+project.id,{kind:'deck'}));$('open-output').onclick=()=>action(()=>request('/api/recording-open?id='+project.id,{kind:'folder'}));
-$('choose-output').onclick=()=>action(async()=>{const id=project.id;await request('/api/output-choose?id='+id,{});message('Choose an output folder in the Windows folder picker.');clearInterval(choiceTimer);let count=0;choiceTimer=setInterval(async()=>{try{const d=await request('/api/output-choice?id='+id);if(++count>120||['selected','cancelled','error'].includes(d.state)){clearInterval(choiceTimer);if(project?.id===id){if(d.state==='selected'){$('output-folder').value=d.path;message('Output folder selected.');}else message(d.state==='cancelled'?'Folder selection cancelled.':'Folder selection did not complete.',d.state==='error');}}}catch(e){clearInterval(choiceTimer);if(project?.id===id)message(e.message,true);}},1000);});
+$('choose-output').onclick=()=>action(async()=>{
+ const button=$('choose-output'),id=project.id;if(button.disabled)return;button.disabled=true;
+ const original=button.textContent;button.textContent='Choosing folder...';
+ function finish(){clearInterval(choiceTimer);choiceTimer=null;button.disabled=false;button.textContent=original;}
+ try{await request('/api/output-choose?id='+id,{folder:$('output-folder').value});message('Choose a folder in the Windows Explorer dialog.');
+ let count=0,polling=false;choiceTimer=setInterval(async()=>{if(polling)return;polling=true;try{
+  const d=await request('/api/output-choice?id='+id);if(++count>300||['selected','cancelled','error'].includes(d.state)){finish();if(project?.id===id){if(d.state==='selected'){$('output-folder').value=d.path;message('Output folder selected.');}else message(d.state==='cancelled'?'Folder selection cancelled.':d.error||'Folder selection did not complete.',d.state==='error');}}
+ }catch(e){finish();if(project?.id===id)message(e.message,true);}finally{polling=false;}},1000);
+ }catch(e){finish();throw e;}
+});
 setInterval(loadAssembly,2000);

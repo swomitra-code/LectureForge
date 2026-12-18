@@ -8,17 +8,39 @@ function avatarExpectedCost(r){
  return `Expected generation cost: USD $${c.minimum_usd.toFixed(4)} to $${c.maximum_usd.toFixed(4)} (billing category unverified)`;
 }
 function avatarCostLabel(r){return `${avatarEngineLabel(r.engine)} | ${avatarExpectedCost(r)}`;}
-function renderCalibrationControls(box,records,onApproved){
- box.replaceChildren();
+function renderCalibrationControls(box,records,onApproved,{allowPilot=false}={}){
+ const key=JSON.stringify(records||[]);
+ if(box.dataset.renderKey===key)return;
+ box.dataset.renderKey=key;box.replaceChildren();
  for(const c of records||[]){
   const row=document.createElement('div');row.className='calibration-row';
-  const status=document.createElement('p');status.textContent=avatarEngineLabel({type:c.engine})+' — '+(c.status==='legacy calibrated'?'Calibrated (original preset)':c.status==='calibrated'?'Calibrated':c.status==='preview ready'?'Preview ready — approve framing':'Calibration required — authorize one pilot slide');row.append(status);
+  const info=document.createElement('div');info.className='framing-info';
+  const title=document.createElement('strong');title.textContent=avatarEngineLabel({type:c.engine});info.append(title);
+  const status=document.createElement('span');status.className='framing-status';
+  const ready=['calibrated','legacy calibrated'].includes(c.status),pending=c.status==='preview ready';
+  status.dataset.state=ready?'ready':pending?'review':'pilot';status.textContent=ready?'Ready to use':pending?'Review needed':'Pilot needed';info.append(status);
+  if(c.slide_count){const count=document.createElement('small');count.textContent=c.slide_count+' included slide'+(c.slide_count===1?'':'s');info.append(count);}
+  row.append(info);
   if(c.sha256){
-   const play=document.createElement('button');play.className='secondary';play.textContent='Preview avatar';row.append(play);
-   play.onclick=()=>{if(row.querySelector('video'))return;const v=document.createElement('video');v.controls=true;v.preload='metadata';v.style.maxWidth='320px';v.style.width='100%';v.src='/api/avatar-calibration-preview?'+new URLSearchParams({look:c.look,engine:c.engine,sha:c.sha256});row.append(v);if(c.status==='preview ready'){const accept=document.createElement('button');accept.textContent='Approve calibration';accept.onclick=()=>action(async()=>{if(!confirm('Confirm that the head and shoulders are framed correctly and lip-sync looks natural? This enables batching for this look and engine.'))return;accept.disabled=true;try{await request('/api/avatar-calibration-approve',{look:c.look,engine:c.engine,sha256:c.sha256,confirm:true});message('Calibration saved for this avatar and engine.');await onApproved();}finally{accept.disabled=false;}});row.append(accept);}};
-  }
+   const play=document.createElement('button');play.type='button';play.className=pending?'':'secondary';play.textContent=pending?'Review preview':'View saved preview';row.append(play);
+   const viewer=document.createElement('div');viewer.className='framing-viewer';viewer.hidden=true;row.append(viewer);
+   play.onclick=()=>{if(!viewer.hidden){viewer.hidden=true;play.textContent=pending?'Review preview':'View saved preview';viewer.querySelector('video')?.pause();return;}viewer.hidden=false;play.textContent='Hide preview';
+    if(viewer.querySelector('video'))return;
+    const v=document.createElement('video');v.controls=true;v.preload='metadata';v.src='/api/avatar-calibration-preview?'+new URLSearchParams({look:c.look,engine:c.engine,sha:c.sha256});viewer.append(v);
+    if(pending){const help=document.createElement('p');help.textContent='Check that the head and shoulders are visible and lip-sync looks natural. Approval is saved for this avatar and engine; it does not send a new paid job.';viewer.append(help);const accept=document.createElement('button');accept.type='button';accept.textContent='Approve framing';accept.onclick=()=>action(async()=>{accept.disabled=true;try{await request('/api/avatar-calibration-approve',{look:c.look,engine:c.engine,sha256:c.sha256,confirm:true});message('Framing approved. This avatar and engine are ready for batching.');await onApproved();}finally{accept.disabled=false;}});viewer.append(accept);}
+   };
+  }else if(!ready&&allowPilot){const pilot=document.createElement('button');pilot.type='button';pilot.className='secondary';pilot.textContent='Choose pilot slide';pilot.onclick=()=>studioNavigate('prepare');row.append(pilot);}
   box.append(row);
  }
+}
+function renderAvatarFraming(d){
+ const panel=$('avatar-framing'),rows=$('framing-rows');if(!panel||!rows)return;
+ const plan=d.calibration,records=plan?.display||[];
+ panel.hidden=!plan?.enabled||!records.length||d.current?.snapshot?.avatar_missing;
+ if(panel.hidden)return;
+ const pending=records.some(c=>c.status==='preview ready'),pilot=records.some(c=>c.status==='calibration required');
+ $('framing-guide').textContent=[pending?'Review the existing preview and approve framing before generating a batch.':null,pilot?'For a new avatar or engine, enable just one pilot slide in Prepare, then review paid avatar generation. Return here after Production finishes.':null,!pending&&!pilot?'Framing is ready for the engines used in this lecture.':null].filter(Boolean).join(' ');
+ renderCalibrationControls(rows,records,async()=>{await loadSelectionReview();if($('engine-picker').open)await loadEngineSettings();if(typeof loadAvatarStatus==='function')await loadAvatarStatus();},{allowPilot:true});
 }
 let selectionReview=null,selectionProjectId=null,selectionBusy=false,selectionPolling=false;
 async function loadSelectionReview(restore=false){
@@ -36,6 +58,7 @@ function renderSelectionReview(){
  const d=selectionReview;if(!d||!project||selectionProjectId!==project.id)return;
  const s=d.current.snapshot,already=['authorized','consumed'].includes(d.authorization_status);
  $('selection-summary').hidden=false;
+ renderAvatarFraming(d);
  const selected=s.slides.filter(r=>r.status==='narration selected').length;
  $('avatar-readiness').textContent=selected+' / '+s.slides.length+' required narration takes selected and valid';
  const avatar=s.avatar_preset?.avatar;
@@ -57,7 +80,7 @@ function renderSelectionReview(){
  }}
  $('selection-cost').textContent=already?`${s.slides.length} enabled slides · Existing authorization · No new batch can be submitted from this plan. View Production for actual job status.`:`${s.slides.length} enabled slides · ${s.expected_new_provider_jobs} NEW HeyGen jobs expected · ${s.reusable_avatars} reusable approved avatars`;
  $('selection-excluded').textContent='Excluded slides: '+(s.excluded_slides.join(', ')||'none');
- if(d.calibration?.blocked&&!already)$('summary-warning').textContent='Calibration required: select just one pilot slide per uncalibrated engine, or approve its existing preview in Engine settings before batching.';
+ if(d.calibration?.blocked&&!already)$('summary-warning').textContent='Resolve the framing step above before generating multiple slides with an unapproved engine.';
  $('authorize-preview').disabled=offlineQA||selectionBusy||!s.can_authorize||d.review_stale||already||!!d.calibration?.blocked;
  $('authorization-confirmation').hidden=already||d.saved?.phase!=='confirmation';
  const reviewed=d.review?.snapshot;
@@ -104,10 +127,10 @@ function renderAvatarPicker(data){
   b.disabled=!look.selectable||look.id===data.selected_id;
   if(look.preview){const image=document.createElement('img');image.src=look.preview;image.alt='';image.referrerPolicy='no-referrer';image.loading='lazy';image.onerror=()=>image.remove();b.append(image);}
   const name=document.createElement('strong');name.textContent=avatarCatalogLabel(look);b.append(name);
-  const desc=document.createElement('span');desc.textContent=look.id===data.selected_id?'Selected':!look.selectable?'Not compatible with current engine policy':(data.locked?'Create new version · ':'')+(look.type==='digital_twin'?'Digital twin':look.type==='photo_avatar'?'Photo avatar':look.type);b.append(desc);if(look.calibration?.length){const status=document.createElement('span');const ready=look.calibration.filter(c=>['calibrated','legacy calibrated'].includes(c.status)).length;const pending=look.calibration.filter(c=>c.status==='preview ready').length;status.textContent=ready+' / '+look.calibration.length+' engines calibrated'+(pending?' · '+pending+' preview ready':'');b.append(status);}
+  const desc=document.createElement('span');desc.textContent=look.id===data.selected_id?'Selected':!look.selectable?'Not compatible with current engine policy':(data.locked?'Create new version · ':'')+(look.type==='digital_twin'?'Digital twin':look.type==='photo_avatar'?'Photo avatar':look.type);b.append(desc);if(look.calibration?.length){const status=document.createElement('span');const ready=look.calibration.filter(c=>['calibrated','legacy calibrated'].includes(c.status)).length;const pending=look.calibration.filter(c=>c.status==='preview ready').length;status.textContent=pending?'Saved preview to review':ready?'Has approved framing':'New framing required';b.append(status);}
   b.onclick=()=>action(async()=>{
    if(avatarPickerBusy||project?.id!==avatarPickerProject)return;
-   const cropNote=look.calibration?.length?'Calibration is tracked separately by look and engine. Review Engine settings before batching.':look.id==='3425dc336b42484f86f2cd3ff404a14c'?'The crop is calibrated for this digital twin. All five engines passed technical tests.':look.id==='f04bc24f9fd7480885c266c4f1d71f98'?'The original SKM-BLUE-7 crop is calibrated.':look.id==='bc8b2a066d92486389f54c87560104e8'?'A centered crop is verified for VI Turbo. Check framing for other engines.':'This look uses the original crop; check a first-slide render before batching.'; if(!confirm(data.locked?'Create a separate avatar version using '+avatarCatalogLabel(look)+'? Your existing lecture, paid videos, and approved narration will be preserved. The new version will contain verified narration and require a new cost review before generation. '+cropNote:'Use '+avatarCatalogLabel(look)+' for this lecture? Existing narration is preserved. '+cropNote))return;
+   const cropNote=look.calibration?.length?'Check Avatar framing for this lecture before batching.':look.id==='3425dc336b42484f86f2cd3ff404a14c'?'The crop is calibrated for this digital twin. All five engines passed technical tests.':look.id==='f04bc24f9fd7480885c266c4f1d71f98'?'The original SKM-BLUE-7 crop is calibrated.':look.id==='bc8b2a066d92486389f54c87560104e8'?'A centered crop is verified for VI Turbo. Check framing for other engines.':'This look uses the original crop; check a first-slide render before batching.'; if(!confirm(data.locked?'Create a separate avatar version using '+avatarCatalogLabel(look)+'? Your existing lecture, paid videos, and approved narration will be preserved. The new version will contain verified narration and require a new cost review before generation. '+cropNote:'Use '+avatarCatalogLabel(look)+' for this lecture? Existing narration is preserved. '+cropNote))return;
    avatarPickerBusy=true;
    try{const id=project.id;await save();if(project?.id!==id)return;b.disabled=true;const p=await request((data.locked?'/api/avatar-version':'/api/avatar-choice')+'?id='+id,{version:project.version,look_id:look.id,confirm:true});if(project?.id!==id)return;if(data.locked){await refresh();await openProject(p.id);if(typeof studioNavigate==='function')studioNavigate('avatars');message('New avatar version created. Original lecture preserved; review included slides and paid generation plan before authorizing.'+(p.avatar_version_folder_warning?' '+p.avatar_version_folder_warning:''));}else{renderProject(p);message('Avatar selected. Review the production summary before authorizing generation.');}await loadAvatarPicker();if($('engine-picker').open)await loadEngineSettings();}
    finally{avatarPickerBusy=false;if(b.isConnected)b.disabled=!look.selectable||look.id===data.selected_id;}
@@ -116,8 +139,8 @@ function renderAvatarPicker(data){
  if(!data.looks.length)box.textContent='No private avatar looks were returned by HeyGen.';
  const previewLooks=data.looks.filter(l=>l.calibration?.some(c=>c.sha256));
  let previews=$('avatar-calibration-library');
- if(previewLooks.length&&!previews){previews=document.createElement('div');previews.id='avatar-calibration-library';box.after(previews);}
- if(previews){previews.replaceChildren();if(previewLooks.length){const heading=document.createElement('h3');heading.textContent='Calibration previews';previews.append(heading);}
+ if(previewLooks.length&&!previews){previews=document.createElement('details');previews.id='avatar-calibration-library';box.after(previews);}
+ if(previews){previews.replaceChildren();if(previewLooks.length){const heading=document.createElement('summary');heading.textContent='Saved previews for all avatars';previews.append(heading);}
   for(const look of previewLooks){const details=document.createElement('details'),label=document.createElement('summary'),body=document.createElement('div');label.textContent=avatarCatalogLabel(look);details.append(label,body);renderCalibrationControls(body,look.calibration.filter(c=>c.sha256),async()=>{await loadAvatarPicker();if($('engine-picker').open)await loadEngineSettings();await loadSelectionReview();});previews.append(details);}
  }
 }
@@ -148,9 +171,7 @@ async function loadEngineSettings(){
  const list=$('engine-overrides');list.replaceChildren();
  for(const slide of d.slides){const label=document.createElement('label');label.style.display='block';label.textContent='Slide '+slide.number+': '+slide.title+' ';const sel=document.createElement('select');sel.dataset.slide=slide.number;fill(sel,(d.settings.overrides||[]).find(o=>o.number===slide.number)?.engine,true);label.append(sel);list.append(label);}
  $('engine-save').disabled=d.locked;
- let calibrationBox=$('avatar-calibration-controls');if(!calibrationBox){calibrationBox=document.createElement('div');calibrationBox.id='avatar-calibration-controls';$('engine-status').after(calibrationBox);}
- renderCalibrationControls(calibrationBox,d.calibration,async()=>{await loadEngineSettings();await loadSelectionReview();});
- $('engine-status').textContent=d.locked?'Engine choices are locked for authorized production. Choose an avatar version to change them.':(d.catalog_status==='current'?'HeyGen-compatible engines: ':'Previously verified engines: ')+d.available.map(type=>avatarEngineLabel({type})).join(', ')+'. Costs update after saving.'+(d.catalog_status==='unavailable'?' Live compatibility check unavailable; try Refresh engine choices.':'')+(d.calibration?.length?' Review calibration status and approve the preview below before batching.':d.turbo_crop_calibrated?' Centered crop tested for VI Turbo; check other engines on one slide.':d.crop_calibrated===false?' This avatar has not been crop-calibrated; check a one-slide render before batching.':'');
+ $('engine-status').textContent=d.locked?'Engine choices are locked for authorized production. Choose an avatar version to change them.':(d.catalog_status==='current'?'HeyGen-compatible engines: ':'Previously verified engines: ')+d.available.map(type=>avatarEngineLabel({type})).join(', ')+'. Costs update after saving.'+(d.catalog_status==='unavailable'?' Live compatibility check unavailable; try Refresh engine choices.':'')+(d.calibration?.length?' Review Avatar framing below before batching.':d.turbo_crop_calibrated?' Centered crop tested for VI Turbo; check other engines on one slide.':d.crop_calibrated===false?' This avatar has not been crop-calibrated; check a one-slide render before batching.':'');
 }
 $('engine-picker').ontoggle=()=>{if($('engine-picker').open)action(loadEngineSettings);};
 $('engine-refresh').onclick=()=>action(loadEngineSettings);
